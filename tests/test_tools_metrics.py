@@ -283,6 +283,7 @@ class TestPortfolioMetricsSinceTool:
             tool = find_tool(register_tools, "get_portfolio_metrics_since")
             assert tool is not None
             result = await tool.fn(date="2024-01-01")
+            mock_client.get.assert_awaited_once_with("/metrics/portfolio/since/20240101")
 
             assert "metrics" in result
 
@@ -317,6 +318,7 @@ class TestProjectMetricsSinceTool:
             tool = find_tool(register_tools, "get_project_metrics_since")
             assert tool is not None
             result = await tool.fn(project_uuid="proj-1", date="2024-01-01")
+            mock_client.get.assert_awaited_once_with("/metrics/project/proj-1/since/20240101")
 
             assert "metrics" in result
 
@@ -411,6 +413,7 @@ class TestComponentMetricsTools:
             tool = find_tool(register_tools, "get_component_metrics_since")
             assert tool is not None
             result = await tool.fn(component_uuid="comp-1", date="2024-01-01")
+            mock_client.get.assert_awaited_once_with("/metrics/component/comp-1/since/20240101")
 
             assert "metrics" in result
 

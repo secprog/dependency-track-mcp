@@ -53,7 +53,18 @@ class TestListProjectsTool:
 
             tool = find_tool(register_tools, "list_projects")
             assert tool is not None
-            result = await tool.fn(name="Test", tag="prod", active=True)
+            result = await tool.fn(name="Test", tag="prod", active=False)
+            mock_client.get_with_headers.assert_awaited_once_with(
+                "/project/concise",
+                params={
+                    "pageNumber": 1,
+                    "pageSize": 100,
+                    "name": "Test",
+                    "tag": "prod",
+                    "active": "false",
+                    "includeMetrics": "true",
+                },
+            )
 
             assert result["page"] == 1
 
@@ -492,11 +503,11 @@ class TestProjectOperationsTools:
     @pytest.mark.asyncio
     async def test_clone_project_success(self, register_tools):
         """Test clone_project tool."""
-        mock_data = {"uuid": "proj-2", "name": "Cloned Project", "version": "2.0"}
+        mock_data = {"uuid": "proj-2"}
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.put = AsyncMock(return_value=mock_data)
+            mock_client.post_v2 = AsyncMock(return_value=mock_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "clone_project")
@@ -508,7 +519,15 @@ class TestProjectOperationsTools:
                 include_components=False,
             )
 
-            assert result["project"]["version"] == "2.0"
+            mock_client.post_v2.assert_awaited_once_with(
+                "/projects/proj-1/clone",
+                data={
+                    "version": "2.0",
+                    "version_is_latest": False,
+                    "includes": ["TAGS", "PROPERTIES", "SERVICES", "ACL"],
+                },
+            )
+            assert result["project"] == mock_data
             assert "message" in result
 
     @pytest.mark.asyncio
@@ -516,7 +535,7 @@ class TestProjectOperationsTools:
         """Test clone_project error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.put = AsyncMock(side_effect=DependencyTrackError("Boom"))
+            mock_client.post_v2 = AsyncMock(side_effect=DependencyTrackError("Boom"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "clone_project")

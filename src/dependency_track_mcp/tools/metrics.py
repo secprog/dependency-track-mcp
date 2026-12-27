@@ -9,6 +9,11 @@ from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.scopes import Scopes
 
+MetricsDate = Annotated[
+    str,
+    Field(pattern=r"^\d{4}-\d{2}-\d{2}$", description="Start date in ISO format (YYYY-MM-DD)"),
+]
+
 
 def register_metrics_tools(mcp: FastMCP) -> None:
     """Register metrics tools."""
@@ -59,7 +64,7 @@ def register_metrics_tools(mcp: FastMCP) -> None:
         tags=[Scopes.READ_METRICS],
     )
     async def get_portfolio_metrics_since(
-        date: Annotated[str, Field(description="Start date in ISO format (YYYY-MM-DD)")],
+        date: MetricsDate,
     ) -> dict:
         """
         Get historical security metrics for the portfolio since a specific date.
@@ -68,7 +73,7 @@ def register_metrics_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/metrics/portfolio/since/{date}")
+            data = await client.get(f"/metrics/portfolio/since/{date.replace('-', '')}")
             return {"metrics": data, "since": date}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -123,7 +128,7 @@ def register_metrics_tools(mcp: FastMCP) -> None:
     )
     async def get_project_metrics_since(
         project_uuid: Annotated[str, Field(description="Project UUID")],
-        date: Annotated[str, Field(description="Start date in ISO format (YYYY-MM-DD)")],
+        date: MetricsDate,
     ) -> dict:
         """
         Get historical security metrics for a project since a specific date.
@@ -132,7 +137,9 @@ def register_metrics_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/metrics/project/{project_uuid}/since/{date}")
+            data = await client.get(
+                f"/metrics/project/{project_uuid}/since/{date.replace('-', '')}"
+            )
             return {"metrics": data, "since": date}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -237,7 +244,7 @@ def register_metrics_tools(mcp: FastMCP) -> None:
     )
     async def get_component_metrics_since(
         component_uuid: Annotated[str, Field(description="Component UUID")],
-        date: Annotated[str, Field(description="Start date in ISO format (YYYY-MM-DD)")],
+        date: MetricsDate,
     ) -> dict:
         """
         Get historical security metrics for a component since a specific date.
@@ -246,7 +253,9 @@ def register_metrics_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/metrics/component/{component_uuid}/since/{date}")
+            data = await client.get(
+                f"/metrics/component/{component_uuid}/since/{date.replace('-', '')}"
+            )
             return {"metrics": data, "since": date}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

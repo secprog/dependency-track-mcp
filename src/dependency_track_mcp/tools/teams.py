@@ -160,7 +160,7 @@ def register_team_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete("/team", params={"uuid": uuid})
+            await client.delete("/team", data={"uuid": uuid})
             return {"message": f"Team {uuid} deleted successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -234,7 +234,7 @@ def register_team_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.post(f"/team/key/{key}/comment", data={"comment": comment})
+            data = await client.post_text(f"/team/key/{key}/comment", comment)
             return {"apiKey": data, "message": "API key comment updated successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

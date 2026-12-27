@@ -10,7 +10,7 @@ Security Features:
 """
 
 import asyncio
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -62,10 +62,8 @@ class DependencyTrackClient:
         """
         if self._client is None or self._client.is_closed:
             self._client = httpx.AsyncClient(
-                base_url=self.settings.api_base_url,
+                base_url=self.settings.api_root_url,
                 headers={
-                    "X-Api-Key": self.settings.api_key,
-                    "Content-Type": "application/json",
                     "Accept": "application/json",
                 },
                 timeout=httpx.Timeout(self.settings.timeout),
@@ -90,14 +88,20 @@ class DependencyTrackClient:
             detail = response.json()
         except Exception:
             detail = {"message": response.text}
-        
+
         # Dependency-Track endpoints occasionally return non-dict JSON bodies
         # on error (e.g. a list of validation messages, a bare string). Coerce
         # to a dict so .get() below never raises AttributeError.
         if not isinstance(detail, dict):
             detail = {"message": str(detail)}
-        
-        message = detail.get("message", f"HTTP {status} error")
+
+        # REST v2 returns RFC 9457 problem details.
+        message = (
+            detail.get("detail")
+            or detail.get("message")
+            or detail.get("title")
+            or f"HTTP {status} error"
+        )
 
         if status == 400:
             raise ValidationError(message, details=detail)
@@ -131,9 +135,18 @@ class DependencyTrackClient:
         self,
         method: str,
         endpoint: str,
+        *,
+        version: Literal["v1", "v2", ""] = "v1",
         **kwargs,
     ) -> httpx.Response:
         """Make a request with retry logic for transient failures."""
+        # Keep reverse-proxy prefixes and the same authentication for both API versions.
+        if not endpoint.startswith("/") or endpoint.startswith("//") or ".." in endpoint.split("/"):
+            raise ValidationError("Expected an API-relative endpoint")
+        badge = version == "v1" and endpoint.startswith("/badge/")
+        if not badge:
+            kwargs.setdefault("headers", {})["X-Api-Key"] = self.settings.api_key
+        endpoint = version + endpoint
         client = await self._get_client()
         retries = 0
         last_exception = None
@@ -145,6 +158,9 @@ class DependencyTrackClient:
                 # Success
                 if response.is_success:
                     return response
+
+                if badge and response.status_code == 403:
+                    raise AuthorizationError("Project badges are disabled in Dependency-Track")
 
                 # Retryable errors (429, 5xx)
                 if response.status_code == 429:
@@ -189,14 +205,73 @@ class DependencyTrackClient:
 
         raise last_exception or ServerError("Max retries exceeded")
 
+    @staticmethod
+    def _json(response: httpx.Response) -> Any:
+        # Some successful actions (including 200 and 201) have no representation.
+        if response.status_code == 204 or not response.content:
+            return None
+        return response.json()
+
+    async def get_version(self) -> dict[str, Any]:
+        response = await self._request_with_retry("GET", "/version", version="")
+        return self._json(response)
+
     async def get(
         self,
         endpoint: str,
         params: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | list[Any]:
-        """Make a GET request."""
-        response = await self._request_with_retry("GET", endpoint, params=params)
-        return response.json()
+        *,
+        accept: str = "application/json",
+    ) -> Any:
+        response = await self._request_with_retry(
+            "GET", endpoint, params=params, headers={"Accept": accept}
+        )
+        return self._json(response)
+
+    async def get_text(
+        self, endpoint: str, params: dict[str, Any] | None = None, *, accept: str = "*/*"
+    ) -> str:
+        response = await self._request_with_retry(
+            "GET", endpoint, params=params, headers={"Accept": accept}
+        )
+        return response.text
+
+    async def get_v2(self, endpoint: str, params: dict[str, Any] | None = None) -> Any:
+        response = await self._request_with_retry("GET", endpoint, version="v2", params=params)
+        return self._json(response)
+
+    async def post_v2(
+        self,
+        endpoint: str,
+        data: dict[str, Any] | None = None,
+        params: dict[str, Any] | None = None,
+    ) -> Any:
+        response = await self._request_with_retry(
+            "POST", endpoint, version="v2", json=data, params=params
+        )
+        return self._json(response)
+
+    async def post_text(self, endpoint: str, text: str) -> Any:
+        response = await self._request_with_retry(
+            "POST", endpoint, content=text, headers={"Content-Type": "text/plain; charset=utf-8"}
+        )
+        return self._json(response)
+
+    async def post_form(self, endpoint: str, data: dict[str, Any]) -> Any:
+        response = await self._request_with_retry(
+            "POST",
+            endpoint,
+            data=data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        return self._json(response)
+
+    async def post_multipart(
+        self, endpoint: str, data: dict[str, str], files: dict[str, tuple[str, bytes, str]]
+    ) -> Any:
+        # HTTPX generates the multipart boundary and matching Content-Type.
+        response = await self._request_with_retry("POST", endpoint, data=data, files=files)
+        return self._json(response)
 
     async def get_with_headers(
         self,
@@ -205,31 +280,28 @@ class DependencyTrackClient:
     ) -> tuple[dict[str, Any] | list[Any], httpx.Headers]:
         """Make a GET request and return both body and headers."""
         response = await self._request_with_retry("GET", endpoint, params=params)
-        return response.json(), response.headers
+        data = self._json(response)
+        return ([] if data is None else data), response.headers
 
     async def post(
         self,
         endpoint: str,
-        data: dict[str, Any] | None = None,
+        data: dict[str, Any] | list[Any] | None = None,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any] | list[Any] | None:
         """Make a POST request."""
         response = await self._request_with_retry("POST", endpoint, json=data, params=params)
-        if response.status_code == 204:
-            return None
-        return response.json()
+        return self._json(response)
 
     async def put(
         self,
         endpoint: str,
-        data: dict[str, Any] | None = None,
+        data: dict[str, Any] | list[Any] | None = None,
         params: dict[str, Any] | None = None,
     ) -> dict[str, Any] | list[Any] | None:
         """Make a PUT request."""
         response = await self._request_with_retry("PUT", endpoint, json=data, params=params)
-        if response.status_code == 204:
-            return None
-        return response.json()
+        return self._json(response)
 
     async def patch(
         self,
@@ -238,9 +310,7 @@ class DependencyTrackClient:
     ) -> dict[str, Any] | list[Any] | None:
         """Make a PATCH request."""
         response = await self._request_with_retry("PATCH", endpoint, json=data)
-        if response.status_code == 204:
-            return None
-        return response.json()
+        return self._json(response)
 
     async def delete(
         self,

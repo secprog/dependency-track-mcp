@@ -2,9 +2,26 @@
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+Classifier = Literal[
+    "APPLICATION",
+    "FRAMEWORK",
+    "LIBRARY",
+    "CONTAINER",
+    "OPERATING_SYSTEM",
+    "DEVICE",
+    "FIRMWARE",
+    "FILE",
+    "PLATFORM",
+    "DEVICE_DRIVER",
+    "MACHINE_LEARNING_MODEL",
+    "DATA",
+    "CRYPTOGRAPHIC_ASSET",
+]
+PropertyType = Literal["BOOLEAN", "INTEGER", "NUMBER", "STRING", "TIMESTAMP", "URL", "UUID"]
 
 
 # Enums
@@ -96,7 +113,7 @@ class Project(BaseModel):
     name: str
     version: str | None = None
     description: str | None = None
-    classifier: str | None = None
+    classifier: Classifier | None = None
     active: bool = True
     tags: list[Tag] = Field(default_factory=list)
     lastBomImport: datetime | None = None
@@ -111,7 +128,7 @@ class ProjectCreate(BaseModel):
     name: str
     version: str | None = None
     description: str | None = None
-    classifier: str | None = None
+    classifier: Classifier | None = None
     active: bool = True
     tags: list[str] = Field(default_factory=list)
     parent: str | None = Field(None, description="Parent project UUID")
@@ -126,6 +143,7 @@ class Component(BaseModel):
     version: str | None = None
     group: str | None = None
     description: str | None = None
+    classifier: Classifier | None = None
     purl: str | None = None
     cpe: str | None = None
     license: str | None = None
@@ -149,7 +167,8 @@ class Vulnerability(BaseModel):
     severityRank: int | None = None
     cvssV2BaseScore: float | None = None
     cvssV3BaseScore: float | None = None
-    cwes: list[dict[str, Any]] = Field(default_factory=list)
+    # Standalone vulnerabilities carry IDs, findings include full CWE records.
+    cwes: list[int | dict[str, Any]] = Field(default_factory=list)
     recommendation: str | None = None
     published: datetime | None = None
     updated: datetime | None = None
@@ -254,12 +273,14 @@ class BomUploadResponse(BaseModel):
     """Response from BOM upload."""
 
     token: str
+    projectUuid: str | None = None
 
 
 class BomProcessingStatus(BaseModel):
     """BOM processing status."""
 
     processing: bool
+    status: Literal["PENDING", "RUNNING", "COMPLETED", "FAILED"] | None = None
 
 
 # Search Models

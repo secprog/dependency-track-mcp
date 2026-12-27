@@ -89,7 +89,6 @@ class TestGetLicenseGroupTool:
         mock_group = {
             "uuid": "group-1",
             "name": "Permissive",
-            "riskWeight": 1,
             "licenses": [{"spdxId": "MIT"}, {"spdxId": "Apache-2.0"}],
         }
 
@@ -130,7 +129,7 @@ class TestCreateLicenseGroupTool:
     @pytest.mark.asyncio
     async def test_create_license_group_success(self, register_tools):
         """Test creating a license group."""
-        mock_group = {"uuid": "new-group", "name": "Custom Group", "riskWeight": 5}
+        mock_group = {"uuid": "new-group", "name": "Custom Group"}
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
@@ -146,8 +145,8 @@ class TestCreateLicenseGroupTool:
             assert "successfully" in result["message"].lower()
 
     @pytest.mark.asyncio
-    async def test_create_license_group_with_risk_weight(self, register_tools):
-        """Test create_license_group with custom risk weight."""
+    async def test_create_license_group_v5_payload(self, register_tools):
+        """Only the name is accepted by the v5 endpoint."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
             mock_client.put = AsyncMock(return_value={"uuid": "new-group"})
@@ -155,10 +154,10 @@ class TestCreateLicenseGroupTool:
 
             tool = find_tool(register_tools, "create_license_group")
             assert tool is not None
-            await tool.fn(name="High Risk Group", risk_weight=9)
+            await tool.fn(name="High Risk Group")
 
             call_args = mock_client.put.call_args
-            assert call_args[1]["data"]["riskWeight"] == 9
+            assert list(call_args[1]["data"]) == ["name"]
             assert call_args[1]["data"]["name"] == "High Risk Group"
 
     @pytest.mark.asyncio
@@ -185,18 +184,16 @@ class TestUpdateLicenseGroupTool:
     @pytest.mark.asyncio
     async def test_update_license_group_success(self, register_tools):
         """Test updating a license group."""
-        existing = {"uuid": "group-1", "name": "Old Name", "riskWeight": 5}
-        updated = {"uuid": "group-1", "name": "New Name", "riskWeight": 7}
+        updated = {"uuid": "group-1", "name": "New Name"}
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=existing)
             mock_client.post = AsyncMock(return_value=updated)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_license_group")
             assert tool is not None
-            result = await tool.fn(uuid="group-1", name="New Name", risk_weight=7)
+            result = await tool.fn(uuid="group-1", name="New Name")
 
             assert "licenseGroup" in result
             assert "message" in result
@@ -205,11 +202,10 @@ class TestUpdateLicenseGroupTool:
     @pytest.mark.asyncio
     async def test_update_license_group_partial(self, register_tools):
         """Test update_license_group with partial updates."""
-        existing = {"uuid": "group-1", "name": "Old Name", "riskWeight": 5}
+        existing = {"uuid": "group-1", "name": "Old Name"}
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=existing)
             mock_client.post = AsyncMock(return_value=existing)
             mock_get_instance.return_value = mock_client
 
@@ -228,7 +224,7 @@ class TestUpdateLicenseGroupTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Group not found")
             error.details = {"status": 404}
-            mock_client.get = AsyncMock(side_effect=error)
+            mock_client.post = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_license_group")

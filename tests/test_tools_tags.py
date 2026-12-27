@@ -115,7 +115,7 @@ class TestCreateTagsTool:
             call_args = mock_client.put.call_args
             payload = call_args[1]["data"]
             assert len(payload) == 3
-            assert all("name" in tag for tag in payload)
+            assert payload == ["tag1", "tag2", "tag3"]
 
     @pytest.mark.asyncio
     async def test_create_tags_single(self, register_tools):
@@ -179,7 +179,7 @@ class TestDeleteTagsTool:
             await tool.fn(names=["tag-a", "tag-b"])
 
             call_args = mock_client.delete.call_args
-            assert "tag-a,tag-b" in call_args[1]["params"]["names"]
+            assert call_args[1]["data"] == ["tag-a", "tag-b"]
 
     @pytest.mark.asyncio
     async def test_delete_tags_error(self, register_tools):
@@ -317,8 +317,8 @@ class TestUntagProjectsTool:
 
             tool = find_tool(register_tools, "untag_projects")
             assert tool is not None
-            result = await tool.fn(tag_name="production", project_uuids=["proj-1"])
-
+            result = await tool.fn(tag_name="prod#1", project_uuids=["proj-1"])
+            mock_client.delete.assert_awaited_once_with("/tag/prod%231/project", data=["proj-1"])
             assert "message" in result
             assert "Untagged" in result["message"]
 
@@ -411,6 +411,7 @@ class TestUntagPoliciesTool:
             assert tool is not None
             result = await tool.fn(tag_name="test", policy_uuids=["policy-1"])
 
+            mock_client.delete.assert_awaited_once_with("/tag/test/policy", data=["policy-1"])
             assert "message" in result
 
 

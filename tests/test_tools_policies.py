@@ -363,7 +363,7 @@ class TestPolicyConditionTools:
 
             tool = find_tool(register_tools, "update_policy_condition")
             assert tool is not None
-            result = await tool.fn(uuid="cond-1", value="HIGH")
+            result = await tool.fn(uuid="cond-1", subject="SEVERITY", operator="IS", value="HIGH")
 
             assert "condition" in result
             assert "message" in result
@@ -378,7 +378,7 @@ class TestPolicyConditionTools:
 
             tool = find_tool(register_tools, "update_policy_condition")
             assert tool is not None
-            result = await tool.fn(uuid="cond-1", value="HIGH")
+            result = await tool.fn(uuid="cond-1", subject="SEVERITY", operator="IS", value="HIGH")
 
             assert "error" in result
 
@@ -486,6 +486,7 @@ class TestPolicyTagTools:
             assert tool is not None
             result = await tool.fn(policy_uuid="policy-1", tag_name="production")
 
+            mock_client.post.assert_awaited_once_with("/tag/production/policy", data=["policy-1"])
             assert "message" in result
 
     @pytest.mark.asyncio
@@ -514,6 +515,7 @@ class TestPolicyTagTools:
             assert tool is not None
             result = await tool.fn(policy_uuid="policy-1", tag_name="production")
 
+            mock_client.delete.assert_awaited_once_with("/tag/production/policy", data=["policy-1"])
             assert "message" in result
 
     @pytest.mark.asyncio
@@ -600,3 +602,24 @@ class TestViolationAnalysisTools:
             result = await tool.fn(component_uuid="comp-1", policy_violation_uuid="viol-1")
 
             assert "error" in result
+
+
+@pytest.mark.parametrize(
+    "tool_name, args",
+    [
+        ("create_policy_condition", {"policy_uuid": "p1"}),
+        ("update_policy_condition", {"uuid": "cond1"}),
+    ],
+)
+async def test_expression_requires_violation_type(register_tools, tool_name, args):
+    client = AsyncMock()
+    tool = find_tool(register_tools, tool_name)
+    payload = {"subject": "EXPRESSION", "operator": "IS", "value": "true"}
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        result = await tool.fn(**args, **payload)
+        assert "error" in result
+        client.put.assert_not_awaited()
+        client.post.assert_not_awaited()
+        await tool.fn(**args, **payload, violation_type="SECURITY")
+    request = client.put if tool_name.startswith("create") else client.post
+    assert request.call_args.kwargs["data"]["violationType"] == "SECURITY"

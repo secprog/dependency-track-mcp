@@ -15,7 +15,7 @@ def register_acl_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(
         description="Get projects assigned to a team via ACL",
-        tags=[Scopes.WRITE_ACL],
+        tags=[Scopes.READ_ACL],
     )
     async def get_team_acl_projects(
         team_uuid: Annotated[str, Field(description="Team UUID")],
@@ -45,7 +45,7 @@ def register_acl_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(
         description="Add an ACL mapping between a team and project",
-        tags=[Scopes.READ_ACL],
+        tags=[Scopes.WRITE_ACL],
     )
     async def add_acl_mapping(
         team_uuid: Annotated[str, Field(description="Team UUID")],

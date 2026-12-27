@@ -22,9 +22,7 @@ def register_version_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            # Version endpoint is at /api/version, not under /api/v1
-            # Use /../version to go up from /api/v1 to /api/version
-            data = await client.get("/../version")
+            data = await client.get_version()
             return {"version": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

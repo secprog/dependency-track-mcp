@@ -1,6 +1,9 @@
-"""Integration tools for Dependency Track."""
+"""Dependency-Track v5 integration tools."""
+
+from typing import Annotated
 
 from fastmcp import FastMCP
+from pydantic import Field
 
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
@@ -8,38 +11,21 @@ from dependency_track_mcp.scopes import Scopes
 
 
 def register_integration_tools(mcp: FastMCP) -> None:
-    """Register integration tools."""
+    """Register data source integrations."""
 
     @mcp.tool(
-        description="List all active OSV ecosystems",
-        tags=[Scopes.READ_VULNERABILITIES],
+        description="Get the most recent mirror run for a vulnerability data source",
+        tags=[Scopes.READ_CONFIG],
     )
-    async def list_osv_ecosystems() -> dict:
-        """
-        List all active ecosystems available in OSV (Open Source Vulnerability) database.
-
-        OSV provides vulnerability data for various package ecosystems.
-        """
+    async def get_latest_vuln_data_source_mirror_run(
+        source: Annotated[
+            str, Field(pattern=r"^[a-zA-Z0-9_-]+$", description="Source name, e.g. osv or nvd")
+        ],
+    ) -> dict:
+        """Fetch the latest mirror status without triggering a sync."""
         try:
             client = get_client()
-            data = await client.get("/integration/osv/ecosystem")
-            return {"ecosystems": data}
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="List inactive OSV ecosystems available for activation",
-        tags=[Scopes.READ_VULNERABILITIES],
-    )
-    async def list_inactive_osv_ecosystems() -> dict:
-        """
-        List inactive OSV ecosystems that can be enabled.
-
-        These ecosystems are available in OSV but not currently active.
-        """
-        try:
-            client = get_client()
-            data = await client.get("/integration/osv/ecosystem/inactive")
-            return {"ecosystems": data}
+            data = await client.get_v2(f"/vuln-data-sources/{source}/mirror-runs/latest")
+            return {"run": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

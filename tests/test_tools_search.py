@@ -1,308 +1,91 @@
-"""Tests for search tools."""
+"""Contract tests for the v5 replacement of the removed Lucene resources."""
 
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
+import httpx
 import pytest
+from fastmcp import Client
 
 from dependency_track_mcp.client import DependencyTrackClient
-from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.tools.search import register_search_tools
-from tests.utils import find_tool
 
 
 @pytest.fixture
-def register_tools(mcp):
-    """Register search tools."""
+async def search_client(mcp, settings):
     register_search_tools(mcp)
-    return mcp
-
-
-class TestSearchTool:
-    """Tests for global search tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_success(self, register_tools):
-        """Test global search."""
-        mock_data = {
-            "projects": [{"uuid": "proj-1", "name": "Project 1"}],
-            "components": [{"uuid": "comp-1", "name": "lodash"}],
-        }
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_data)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search")
-            assert tool is not None
-            result = await tool.fn(query="lodash")
-
-            assert "results" in result
-            assert result["query"] == "lodash"
-
-    @pytest.mark.asyncio
-    async def test_search_error(self, register_tools):
-        """Test search error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search")
-            assert tool is not None
-            result = await tool.fn(query="oops")
-
-            assert "error" in result
-
-
-class TestSearchProjectsTool:
-    """Tests for project search tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_projects_success(self, register_tools):
-        """Test searching for projects."""
-        mock_data = [{"uuid": "proj-1", "name": "Test Project"}]
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_projects")
-            assert tool is not None
-            result = await tool.fn(query="Test")
-
-            assert "projects" in result
-            assert result["query"] == "Test"
-
-    @pytest.mark.asyncio
-    async def test_search_projects_error(self, register_tools):
-        """Test search_projects error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_projects")
-            assert tool is not None
-            result = await tool.fn(query="Test")
-
-            assert "error" in result
-
-
-class TestSearchComponentsTool:
-    """Tests for component search tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_components_success(self, register_tools):
-        """Test searching for components."""
-        mock_data = [{"uuid": "comp-1", "name": "lodash", "version": "4.17.21"}]
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_components")
-            assert tool is not None
-            result = await tool.fn(query="lodash")
-
-            assert "components" in result
-            assert result["query"] == "lodash"
-
-    @pytest.mark.asyncio
-    async def test_search_components_error(self, register_tools):
-        """Test search_components error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_components")
-            assert tool is not None
-            result = await tool.fn(query="lodash")
-
-            assert "error" in result
-
-
-class TestSearchVulnerabilitiesTool:
-    """Tests for vulnerability search tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_vulnerabilities_success(self, register_tools):
-        """Test searching for vulnerabilities."""
-        mock_data = [{"uuid": "vuln-1", "vulnId": "CVE-2021-44228"}]
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_vulnerabilities")
-            assert tool is not None
-            result = await tool.fn(query="CVE-2021-44228")
-
-            assert "vulnerabilities" in result
-
-    @pytest.mark.asyncio
-    async def test_search_vulnerabilities_error(self, register_tools):
-        """Test search_vulnerabilities error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_vulnerabilities")
-            assert tool is not None
-            result = await tool.fn(query="CVE-2021-44228")
-
-            assert "error" in result
-
-
-class TestSearchLicensesTool:
-    """Tests for license search tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_licenses_success(self, register_tools):
-        """Test searching for licenses."""
-        mock_data = [{"uuid": "lic-1", "name": "MIT License", "spdxLicenseId": "MIT"}]
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_licenses")
-            assert tool is not None
-            result = await tool.fn(query="MIT")
-
-            assert "licenses" in result
-            assert result["query"] == "MIT"
-
-    @pytest.mark.asyncio
-    async def test_search_licenses_error(self, register_tools):
-        """Test search_licenses error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_licenses")
-            assert tool is not None
-            result = await tool.fn(query="MIT")
-
-            assert "error" in result
-
-
-class TestSearchServicesTool:
-    """Tests for search_services tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_services_success(self, register_tools):
-        """Test searching for services."""
-        mock_data = [{"uuid": "svc-1", "name": "API Service", "version": "1.0"}]
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_services")
-            assert tool is not None
-            result = await tool.fn(query="API")
-
-            assert "services" in result
-            assert result["total"] == 1
-
-    @pytest.mark.asyncio
-    async def test_search_services_error(self, register_tools):
-        """Test search_services error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_services")
-            assert tool is not None
-            result = await tool.fn(query="API")
-
-            assert "error" in result
-
-
-class TestSearchVulnerableSoftwareTool:
-    """Tests for search_vulnerable_software tool."""
-
-    @pytest.mark.asyncio
-    async def test_search_vulnerable_software_success(self, register_tools):
-        """Test searching for vulnerable software."""
-        mock_data = [{"cpe": "cpe:2.3:a:apache:log4j:2.14.1", "vulnerabilities": []}]
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_vulnerable_software")
-            assert tool is not None
-            result = await tool.fn(query="log4j")
-
-            assert "vulnerableSoftware" in result
-            assert result["total"] == 1
-
-    @pytest.mark.asyncio
-    async def test_search_vulnerable_software_error(self, register_tools):
-        """Test search_vulnerable_software error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "search_vulnerable_software")
-            assert tool is not None
-            result = await tool.fn(query="log4j")
-
-            assert "error" in result
-
-
-class TestReindexSearchTool:
-    """Tests for reindex_search tool."""
-
-    @pytest.mark.asyncio
-    async def test_reindex_search_success(self, register_tools):
-        """Test triggering search reindex."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=None)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "reindex_search")
-            assert tool is not None
-            result = await tool.fn()
-
-            assert "message" in result
-
-    @pytest.mark.asyncio
-    async def test_reindex_search_error(self, register_tools):
-        """Test reindex_search error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "reindex_search")
-            assert tool is not None
-            result = await tool.fn()
-
-            assert "error" in result
+    settings.url += "/dtrack"
+    with patch.object(
+        DependencyTrackClient, "get_instance", return_value=DependencyTrackClient(settings)
+    ) as get:
+        async with Client(mcp) as client:
+            yield client
+        await get.return_value.close()
+
+
+@pytest.mark.parametrize(
+    "tool, path, key, extra",
+    [
+        ("search_projects", "project", "projects", {}),
+        ("search_licenses", "license", "licenses", {}),
+        ("search_services", "service/project/p1", "services", {"project_uuid": "p1"}),
+        ("search_vulnerabilities", "vulnerability", "vulnerabilities", {}),
+    ],
+)
+@pytest.mark.parametrize("status", [200, 403])
+async def test_resource_search(search_client, respx_mock, tool, path, key, extra, status):
+    url = f"https://test.example.com/dtrack/api/v1/{path}"
+    rows = [{"uuid": "id1"}]
+    respx_mock.get(url, params={"filter": "abc", "pageNumber": 2, "pageSize": 5}).mock(
+        return_value=httpx.Response(status, json=rows, headers={"x-total-count": "6"})
+    )
+    result = await search_client.call_tool(
+        tool, {"query": "abc", "page": 2, "page_size": 5, **extra}
+    )
+    if status == 403:
+        assert "Permission denied" in result.data["error"]
+    else:
+        assert result.data[key] == rows
+        assert result.data["total"] == 6
+        assert result.data["page"] == 2
+
+
+async def test_search_components_token(search_client, respx_mock):
+    url = "https://test.example.com/dtrack/api/v2/components"
+    rows = [{"name": "lodash"}]
+    respx_mock.get(url, params={"name_contains": "dash", "limit": 1, "page_token": "+/="}).respond(
+        json={"items": rows, "total": {"count": 11, "type": "AT_LEAST"}, "next_page_token": "next"}
+    )
+    result = await search_client.call_tool(
+        "search_components", {"query": "dash", "page_size": 1, "page_token": "+/="}
+    )
+    assert result.data["components"] == rows
+    assert result.data["total"] == 11
+    assert result.data["total_type"] == "AT_LEAST"
+    assert result.data["next_page_token"] == "next"
+
+
+async def test_component_problem_details(search_client, respx_mock):
+    respx_mock.get("https://test.example.com/dtrack/api/v2/components").respond(
+        400, json={"title": "Bad request", "detail": "Invalid page token"}
+    )
+    result = await search_client.call_tool("search_components", {"query": "demo"})
+    assert result.data["error"] == "Invalid page token"
+
+
+@pytest.mark.parametrize("status", [200, 403])
+async def test_global_search(search_client, respx_mock, status):
+    root = "https://test.example.com/dtrack/api"
+    for resource in ["project", "license", "vulnerability"]:
+        respx_mock.get(f"{root}/v1/{resource}").respond(status, json=[{"name": "demo"}])
+    respx_mock.get(f"{root}/v2/components").respond(403, json={"title": "Forbidden"})
+    tools = {t.name for t in await search_client.list_tools()}
+    assert tools.isdisjoint({"reindex_search", "search_vulnerable_software"})
+    result = await search_client.call_tool("search", {"query": "demo"})
+    assert len(respx_mock.calls) == 4
+    if status == 200:
+        assert result.data["results"]["projects"] == [{"name": "demo"}]
+        assert result.data["pagination"]["licenses"]["total"] == 1
+        assert "components" in result.data["errors"]
+    else:
+        assert "error" in result.data
+        assert len(result.data["details"]) == 4

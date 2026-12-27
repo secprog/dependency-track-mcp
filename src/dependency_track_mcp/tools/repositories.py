@@ -8,6 +8,7 @@ from pydantic import Field
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.scopes import Scopes
+from dependency_track_mcp.tools._admin import editable_fields
 
 
 def register_repository_tools(mcp: FastMCP) -> None:
@@ -51,7 +52,7 @@ def register_repository_tools(mcp: FastMCP) -> None:
             Field(
                 description="Repository type: CARGO, COMPOSER, "
                 "CPAN, GEM, GO_MODULES, HEX, MAVEN, NPM, "
-                "NUGET, PYPI, HACKAGE, GITHUB, NIX"
+                "NUGET, PYPI, HACKAGE, GITHUB, NIXPKGS"
             ),
         ],
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
@@ -85,20 +86,20 @@ def register_repository_tools(mcp: FastMCP) -> None:
             Field(
                 description="Repository type: CARGO, COMPOSER, "
                 "CPAN, GEM, GO_MODULES, HEX, MAVEN, NPM, "
-                "NUGET, PYPI, HACKAGE, GITHUB, NIX"
+                "NUGET, PYPI, HACKAGE, GITHUB, NIXPKGS"
             ),
         ],
         identifier: Annotated[str, Field(description="Repository identifier/name")],
         url: Annotated[str, Field(description="Repository URL")],
-        resolution_order: Annotated[
-            int, Field(ge=1, description="Resolution priority (lower = higher priority)")
-        ] = 1,
         enabled: Annotated[bool, Field(description="Whether repository is enabled")] = True,
         internal: Annotated[
             bool, Field(description="Whether this is an internal/private repository")
         ] = False,
         username: Annotated[str | None, Field(description="Authentication username")] = None,
-        password: Annotated[str | None, Field(description="Authentication password")] = None,
+        password_secret_name: Annotated[
+            str | None,
+            Field(min_length=1, description="Managed secret name, never a password or token"),
+        ] = None,
     ) -> dict:
         """
         Create a new package repository configuration.
@@ -111,15 +112,15 @@ def register_repository_tools(mcp: FastMCP) -> None:
                 "type": repo_type,
                 "identifier": identifier,
                 "url": url,
-                "resolutionOrder": resolution_order,
+                "authenticationRequired": password_secret_name is not None,
                 "enabled": enabled,
                 "internal": internal,
             }
 
             if username:
                 payload["username"] = username
-            if password:
-                payload["password"] = password
+            if password_secret_name:
+                payload["password"] = password_secret_name
 
             data = await client.put("/repository", data=payload)
             return {"repository": data, "message": "Repository created successfully"}
@@ -132,37 +133,49 @@ def register_repository_tools(mcp: FastMCP) -> None:
     )
     async def update_repository(
         uuid: Annotated[str, Field(description="Repository UUID")],
-        identifier: Annotated[str | None, Field(description="New identifier")] = None,
         url: Annotated[str | None, Field(description="New URL")] = None,
-        resolution_order: Annotated[
-            int | None, Field(ge=1, description="New resolution priority")
-        ] = None,
         enabled: Annotated[bool | None, Field(description="Enable/disable repository")] = None,
         internal: Annotated[bool | None, Field(description="Mark as internal")] = None,
         username: Annotated[str | None, Field(description="New username")] = None,
-        password: Annotated[str | None, Field(description="New password")] = None,
+        authentication_required: Annotated[
+            bool | None,
+            Field(description="Enable authentication, or disable and clear credentials"),
+        ] = None,
+        password_secret_name: Annotated[
+            str | None,
+            Field(min_length=1, description="Managed secret name, never a password or token"),
+        ] = None,
     ) -> dict:
         """
         Update an existing repository configuration.
         """
         try:
             client = get_client()
-            payload = {"uuid": uuid}
-
-            if identifier is not None:
-                payload["identifier"] = identifier
+            payload = await editable_fields(
+                client,
+                "/repository",
+                "uuid",
+                uuid,
+                ("url", "enabled", "internal", "authenticationRequired", "username", "password"),
+            )
             if url is not None:
                 payload["url"] = url
-            if resolution_order is not None:
-                payload["resolutionOrder"] = resolution_order
             if enabled is not None:
                 payload["enabled"] = enabled
             if internal is not None:
                 payload["internal"] = internal
             if username is not None:
                 payload["username"] = username
-            if password is not None:
-                payload["password"] = password
+            if password_secret_name is not None:
+                payload["password"] = password_secret_name
+                payload["authenticationRequired"] = True
+            if authentication_required is not None:
+                payload["authenticationRequired"] = authentication_required
+            if not payload["authenticationRequired"]:
+                payload.pop("username", None)
+                payload.pop("password", None)
+            elif not payload.get("password"):
+                return {"error": "Authentication requires a managed password secret name."}
 
             data = await client.post("/repository", data=payload)
             return {"repository": data, "message": "Repository updated successfully"}

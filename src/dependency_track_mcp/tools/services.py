@@ -92,6 +92,7 @@ def register_service_tools(mcp: FastMCP) -> None:
             payload = {
                 "name": name,
                 "project": {"uuid": project_uuid},
+                "endpoints": endpoints or [],
             }
 
             if version:
@@ -100,18 +101,16 @@ def register_service_tools(mcp: FastMCP) -> None:
                 payload["group"] = group
             if description:
                 payload["description"] = description
-            if endpoints:
-                payload["endpoints"] = endpoints
             if authenticated is not None:
                 payload["authenticated"] = authenticated
             if x_trust_boundary is not None:
-                payload["xTrustBoundary"] = x_trust_boundary
+                payload["crossesTrustBoundary"] = x_trust_boundary
             if provider_name or provider_url:
                 payload["provider"] = {}
                 if provider_name:
                     payload["provider"]["name"] = provider_name
                 if provider_url:
-                    payload["provider"]["url"] = provider_url
+                    payload["provider"]["urls"] = [provider_url]
 
             data = await client.put(f"/service/project/{project_uuid}", data=payload)
             return {"service": data, "message": "Service created successfully"}
@@ -156,12 +155,13 @@ def register_service_tools(mcp: FastMCP) -> None:
                 existing["group"] = group
             if description is not None:
                 existing["description"] = description
-            if endpoints is not None:
-                existing["endpoints"] = endpoints
+            existing["endpoints"] = (
+                endpoints if endpoints is not None else existing.get("endpoints") or []
+            )
             if authenticated is not None:
                 existing["authenticated"] = authenticated
             if x_trust_boundary is not None:
-                existing["xTrustBoundary"] = x_trust_boundary
+                existing["crossesTrustBoundary"] = x_trust_boundary
 
             data = await client.post("/service", data=existing)
             return {"service": data, "message": "Service updated successfully"}

@@ -131,13 +131,11 @@ class TestListLicensesConciseTool:
     @pytest.mark.asyncio
     async def test_list_licenses_concise_with_pagination(self, register_tools):
         """Test list_licenses_concise with pagination."""
-        mock_licenses = []
+        mock_licenses = [{"licenseId": str(i)} for i in range(60)]
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_licenses, {"X-Total-Count": "1000"})
-            )
+            mock_client.get_with_headers = AsyncMock(return_value=(mock_licenses, {}))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "list_licenses_concise")
@@ -146,7 +144,8 @@ class TestListLicensesConciseTool:
 
             assert result["page"] == 3
             assert result["page_size"] == 25
-            assert result["total"] == 1000
+            assert result["total"] == 60
+            assert result["licenses"] == mock_licenses[50:]
 
     @pytest.mark.asyncio
     async def test_list_licenses_concise_error(self, register_tools):
@@ -258,7 +257,7 @@ class TestListLicensesConciseTool:
 
                 tool = find_tool(register_tools, "create_license")
                 assert tool is not None
-                result = await tool.fn(name="Custom License")
+                result = await tool.fn(name="Custom License", license_id="Custom")
 
                 assert "license" in result
                 assert "message" in result
@@ -306,9 +305,9 @@ class TestListLicensesConciseTool:
                 assert payload["name"] == "Custom License"
                 assert payload["licenseId"] == "CUSTOM-1.0"
                 assert payload["licenseText"] == "Full license text..."
-                assert payload["header"] == "Header..."
-                assert payload["template"] == "Template..."
-                assert payload["comment"] == "This is custom"
+                assert payload["standardLicenseHeader"] == "Header..."
+                assert payload["standardLicenseTemplate"] == "Template..."
+                assert payload["licenseComments"] == "This is custom"
                 assert payload["seeAlso"] == ["https://example.com/license"]
                 assert payload["isOsiApproved"] is True
 
@@ -324,7 +323,7 @@ class TestListLicensesConciseTool:
 
                 tool = find_tool(register_tools, "create_license")
                 assert tool is not None
-                result = await tool.fn(name="Invalid License")
+                result = await tool.fn(name="Invalid License", license_id="Bad")
 
                 assert "error" in result
                 assert "details" in result

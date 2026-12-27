@@ -345,3 +345,25 @@ class TestExportProjectFindingsTool:
             result = await tool.fn(project_uuid="proj-1")
 
             assert "error" in result
+
+
+@pytest.mark.parametrize(
+    "tool_name, args",
+    [
+        ("list_project_findings", {"project_uuid": "p1"}),
+        ("list_all_findings", {}),
+        ("list_findings_grouped", {}),
+    ],
+)
+async def test_v5_findings_paging_and_kev(register_tools, tool_name, args):
+    data = [{"vulnerability": {"cwes": [{"cweId": 79, "name": "XSS"}]}}]
+    client = AsyncMock()
+    client.get_with_headers.return_value = data, {"X-Total-Count": "17"}
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        result = await find_tool(register_tools, tool_name).fn(
+            **args, page=2, page_size=1, is_kev=False
+        )
+    params = client.get_with_headers.call_args.kwargs["params"]
+    assert params["isKev"] == "false"
+    assert params["pageNumber"] == 2 and params["pageSize"] == 1
+    assert result["findings"] == data and result["total"] == 17

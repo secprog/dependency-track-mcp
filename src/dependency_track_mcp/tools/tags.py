@@ -1,6 +1,7 @@
 """Tag management tools for Dependency Track."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -46,7 +47,10 @@ def register_tag_tools(mcp: FastMCP) -> None:
         tags=[Scopes.WRITE_TAGS],
     )
     async def create_tags(
-        names: Annotated[list[str], Field(description="List of tag names to create")],
+        names: Annotated[
+            list[str],
+            Field(min_length=1, max_length=100, description="List of tag names to create"),
+        ],
     ) -> dict:
         """
         Create one or more tags.
@@ -55,9 +59,8 @@ def register_tag_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            payload = [{"name": name} for name in names]
-            data = await client.put("/tag", data=payload)
-            return {"tags": data, "message": f"Created {len(names)} tag(s) successfully"}
+            await client.put("/tag", data=names)
+            return {"tags": names, "message": f"Created {len(names)} tag(s) successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
@@ -66,16 +69,19 @@ def register_tag_tools(mcp: FastMCP) -> None:
         tags=[Scopes.WRITE_TAGS],
     )
     async def delete_tags(
-        names: Annotated[list[str], Field(description="List of tag names to delete")],
+        names: Annotated[
+            list[str],
+            Field(min_length=1, max_length=100, description="List of tag names to delete"),
+        ],
     ) -> dict:
         """
         Delete one or more tags.
 
-        This removes the tags from all associated projects and policies.
+        Assigned tags may require additional permissions or removal of associations.
         """
         try:
             client = get_client()
-            await client.delete("/tag", params={"names": ",".join(names)})
+            await client.delete("/tag", data=names)
             return {"message": f"Deleted {len(names)} tag(s) successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -95,7 +101,9 @@ def register_tag_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
-            data, headers = await client.get_with_headers(f"/tag/{tag_name}/project", params=params)
+            data, headers = await client.get_with_headers(
+                f"/tag/{quote(tag_name, safe='')}/project", params=params
+            )
             total_count = headers.get("X-Total-Count", len(data))
 
             return {
@@ -113,14 +121,17 @@ def register_tag_tools(mcp: FastMCP) -> None:
     )
     async def tag_projects(
         tag_name: Annotated[str, Field(description="Tag name")],
-        project_uuids: Annotated[list[str], Field(description="List of project UUIDs to tag")],
+        project_uuids: Annotated[
+            list[str],
+            Field(min_length=1, max_length=100, description="List of project UUIDs to tag"),
+        ],
     ) -> dict:
         """
         Apply a tag to one or more projects.
         """
         try:
             client = get_client()
-            await client.post(f"/tag/{tag_name}/project", data=project_uuids)
+            await client.post(f"/tag/{quote(tag_name, safe='')}/project", data=project_uuids)
             return {"message": f"Tagged {len(project_uuids)} project(s) successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -131,7 +142,10 @@ def register_tag_tools(mcp: FastMCP) -> None:
     )
     async def untag_projects(
         tag_name: Annotated[str, Field(description="Tag name")],
-        project_uuids: Annotated[list[str], Field(description="List of project UUIDs to untag")],
+        project_uuids: Annotated[
+            list[str],
+            Field(min_length=1, max_length=100, description="List of project UUIDs to untag"),
+        ],
     ) -> dict:
         """
         Remove a tag from one or more projects.
@@ -139,8 +153,8 @@ def register_tag_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             await client.delete(
-                f"/tag/{tag_name}/project",
-                params={"uuids": ",".join(project_uuids)},
+                f"/tag/{quote(tag_name, safe='')}/project",
+                data=project_uuids,
             )
             return {"message": f"Untagged {len(project_uuids)} project(s) successfully"}
         except DependencyTrackError as e:
@@ -161,7 +175,9 @@ def register_tag_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
-            data, headers = await client.get_with_headers(f"/tag/{tag_name}/policy", params=params)
+            data, headers = await client.get_with_headers(
+                f"/tag/{quote(tag_name, safe='')}/policy", params=params
+            )
             total_count = headers.get("X-Total-Count", len(data))
 
             return {
@@ -179,14 +195,17 @@ def register_tag_tools(mcp: FastMCP) -> None:
     )
     async def tag_policies(
         tag_name: Annotated[str, Field(description="Tag name")],
-        policy_uuids: Annotated[list[str], Field(description="List of policy UUIDs to tag")],
+        policy_uuids: Annotated[
+            list[str],
+            Field(min_length=1, max_length=100, description="List of policy UUIDs to tag"),
+        ],
     ) -> dict:
         """
         Apply a tag to one or more policies.
         """
         try:
             client = get_client()
-            await client.post(f"/tag/{tag_name}/policy", data=policy_uuids)
+            await client.post(f"/tag/{quote(tag_name, safe='')}/policy", data=policy_uuids)
             return {"message": f"Tagged {len(policy_uuids)} policy(ies) successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -197,14 +216,17 @@ def register_tag_tools(mcp: FastMCP) -> None:
     )
     async def untag_policies(
         tag_name: Annotated[str, Field(description="Tag name")],
-        policy_uuids: Annotated[list[str], Field(description="List of policy UUIDs to untag")],
+        policy_uuids: Annotated[
+            list[str],
+            Field(min_length=1, max_length=100, description="List of policy UUIDs to untag"),
+        ],
     ) -> dict:
         """
         Remove a tag from one or more policies.
         """
         try:
             client = get_client()
-            await client.delete(f"/tag/{tag_name}/policy", params={"uuids": ",".join(policy_uuids)})
+            await client.delete(f"/tag/{quote(tag_name, safe='')}/policy", data=policy_uuids)
             return {"message": f"Untagged {len(policy_uuids)} policy(ies) successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -225,7 +247,7 @@ def register_tag_tools(mcp: FastMCP) -> None:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
             data, headers = await client.get_with_headers(
-                f"/tag/{tag_name}/notificationRule", params=params
+                f"/tag/{quote(tag_name, safe='')}/notificationRule", params=params
             )
             total_count = headers.get("X-Total-Count", len(data))
 
@@ -283,7 +305,7 @@ def register_tag_tools(mcp: FastMCP) -> None:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
             data, headers = await client.get_with_headers(
-                f"/tag/{tag_name}/collectionProject", params=params
+                f"/tag/{quote(tag_name, safe='')}/collectionProject", params=params
             )
             total_count = headers.get("X-Total-Count", len(data))
 

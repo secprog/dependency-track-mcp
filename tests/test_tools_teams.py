@@ -296,6 +296,7 @@ class TestDeleteTeamTool:
             tool = find_tool(register_tools, "delete_team")
             assert tool is not None
             result = await tool.fn(uuid="team-1")
+            mock_client.delete.assert_awaited_once_with("/team", data={"uuid": "team-1"})
 
             assert "message" in result
             assert "deleted" in result["message"].lower()
@@ -442,7 +443,7 @@ class TestUpdateApiKeyCommentTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_key)
+            mock_client.post_text = AsyncMock(return_value=mock_key)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_api_key_comment")
@@ -457,15 +458,15 @@ class TestUpdateApiKeyCommentTool:
         """Test update_api_key_comment sends correct payload."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value={})
+            mock_client.post_text = AsyncMock(return_value={})
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_api_key_comment")
             assert tool is not None
             await tool.fn(key="key-id", comment="Test comment")
 
-            call_args = mock_client.post.call_args
-            assert call_args[1]["data"]["comment"] == "Test comment"
+            call_args = mock_client.post_text.call_args
+            assert call_args[0][1] == "Test comment"
 
     @pytest.mark.asyncio
     async def test_update_api_key_comment_error(self, register_tools):
@@ -474,7 +475,7 @@ class TestUpdateApiKeyCommentTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Key not found")
             error.details = {"status": 404}
-            mock_client.post = AsyncMock(side_effect=error)
+            mock_client.post_text = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_api_key_comment")

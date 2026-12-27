@@ -27,7 +27,7 @@ class TestGetVulnerabilityBadgeByUuidTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_badge)
+            mock_client.get_text = AsyncMock(return_value=mock_badge)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_vulnerability_badge_by_uuid")
@@ -36,14 +36,14 @@ class TestGetVulnerabilityBadgeByUuidTool:
 
             assert "badge" in result
             assert result["badge"] == mock_badge
-            mock_client.get.assert_called_once_with("/badge/vulns/project/test-uuid")
+            mock_client.get_text.assert_called_once_with("/badge/vulns/project/test-uuid")
 
     @pytest.mark.asyncio
     async def test_get_vulnerability_badge_by_uuid_error(self, register_tools):
         """Test get_vulnerability_badge_by_uuid error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Project not found"))
+            mock_client.get_text = AsyncMock(side_effect=DependencyTrackError("Project not found"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_vulnerability_badge_by_uuid")
@@ -63,7 +63,7 @@ class TestGetVulnerabilityBadgeByNameTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_badge)
+            mock_client.get_text = AsyncMock(return_value=mock_badge)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_vulnerability_badge_by_name")
@@ -72,14 +72,14 @@ class TestGetVulnerabilityBadgeByNameTool:
 
             assert "badge" in result
             assert result["badge"] == mock_badge
-            mock_client.get.assert_called_once_with("/badge/vulns/project/my-project/1.0.0")
+            mock_client.get_text.assert_called_once_with("/badge/vulns/project/my-project/1.0.0")
 
     @pytest.mark.asyncio
     async def test_get_vulnerability_badge_by_name_error(self, register_tools):
         """Test get_vulnerability_badge_by_name error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Project not found"))
+            mock_client.get_text = AsyncMock(side_effect=DependencyTrackError("Project not found"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_vulnerability_badge_by_name")
@@ -99,7 +99,7 @@ class TestGetViolationsBadgeByUuidTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_badge)
+            mock_client.get_text = AsyncMock(return_value=mock_badge)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_violations_badge_by_uuid")
@@ -108,14 +108,14 @@ class TestGetViolationsBadgeByUuidTool:
 
             assert "badge" in result
             assert result["badge"] == mock_badge
-            mock_client.get.assert_called_once_with("/badge/violations/project/test-uuid")
+            mock_client.get_text.assert_called_once_with("/badge/violations/project/test-uuid")
 
     @pytest.mark.asyncio
     async def test_get_violations_badge_by_uuid_error(self, register_tools):
         """Test get_violations_badge_by_uuid error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Project not found"))
+            mock_client.get_text = AsyncMock(side_effect=DependencyTrackError("Project not found"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_violations_badge_by_uuid")
@@ -135,7 +135,7 @@ class TestGetViolationsBadgeByNameTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_badge)
+            mock_client.get_text = AsyncMock(return_value=mock_badge)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_violations_badge_by_name")
@@ -144,14 +144,16 @@ class TestGetViolationsBadgeByNameTool:
 
             assert "badge" in result
             assert result["badge"] == mock_badge
-            mock_client.get.assert_called_once_with("/badge/violations/project/my-project/1.0.0")
+            mock_client.get_text.assert_called_once_with(
+                "/badge/violations/project/my-project/1.0.0"
+            )
 
     @pytest.mark.asyncio
     async def test_get_violations_badge_by_name_error(self, register_tools):
         """Test get_violations_badge_by_name error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Project not found"))
+            mock_client.get_text = AsyncMock(side_effect=DependencyTrackError("Project not found"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_violations_badge_by_name")

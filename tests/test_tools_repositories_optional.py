@@ -13,6 +13,21 @@ from dependency_track_mcp.tools.repositories import register_repository_tools
 from tests.utils import find_tool
 
 
+def current_repository():
+    return (
+        [
+            {
+                "uuid": "repo-1",
+                "url": "https://example.org",
+                "enabled": False,
+                "authenticationRequired": True,
+                "password": "old-secret",
+            }
+        ],
+        {},
+    )
+
+
 @pytest.fixture
 def register_tools(mcp):
     """Register repository tools."""
@@ -34,6 +49,7 @@ class TestRepositoriesOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -58,6 +74,7 @@ class TestRepositoriesOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -82,6 +99,7 @@ class TestRepositoriesOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -106,6 +124,7 @@ class TestRepositoriesOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -129,19 +148,20 @@ class TestRepositoriesOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_repository")
             assert tool is not None
-            result = await tool.fn(uuid="repo-1", password="secret123")
+            result = await tool.fn(uuid="repo-1", password_secret_name="registry-secret")
 
             assert "repository" in result
             # Verify that password was included in the post call
             call_args = mock_client.post.call_args
             assert call_args is not None
             posted_data = call_args[1]["data"]
-            assert posted_data["password"] == "secret123"
+            assert posted_data["password"] == "registry-secret"
 
     @pytest.mark.asyncio
     async def test_update_repository_all_optional_fields(self, register_tools):
@@ -158,6 +178,7 @@ class TestRepositoriesOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -165,13 +186,11 @@ class TestRepositoriesOptionalFields:
             assert tool is not None
             result = await tool.fn(
                 uuid="repo-1",
-                identifier="custom-repo",
                 url="https://custom.repo.org/",
-                resolution_order=5,
                 enabled=True,
                 internal=False,
                 username="admin",
-                password="secret123",
+                password_secret_name="registry-secret",
             )
 
             assert "repository" in result
@@ -179,13 +198,13 @@ class TestRepositoriesOptionalFields:
             call_args = mock_client.post.call_args
             assert call_args is not None
             posted_data = call_args[1]["data"]
-            assert posted_data["identifier"] == "custom-repo"
+            assert "identifier" not in posted_data
             assert posted_data["url"] == "https://custom.repo.org/"
-            assert posted_data["resolutionOrder"] == 5
+            assert posted_data["authenticationRequired"] is True
             assert posted_data["enabled"] is True
             assert posted_data["internal"] is False
             assert posted_data["username"] == "admin"
-            assert posted_data["password"] == "secret123"
+            assert posted_data["password"] == "registry-secret"
 
     @pytest.mark.asyncio
     async def test_update_repository_error(self, register_tools):
@@ -194,6 +213,7 @@ class TestRepositoriesOptionalFields:
             mock_client = AsyncMock()
             error = DependencyTrackError("Repository not found")
             error.details = {"status": 404}
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
@@ -202,4 +222,4 @@ class TestRepositoriesOptionalFields:
             result = await tool.fn(uuid="bad-uuid", url="https://example.com")
 
             assert "error" in result
-            assert result["error"] == "Repository not found"
+            assert "No matching" in result["error"]

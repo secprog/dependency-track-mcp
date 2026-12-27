@@ -15,9 +15,10 @@ def register_ldap_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(
         description="List all accessible LDAP groups",
-        tags=[Scopes.WRITE_LDAP],
+        tags=[Scopes.READ_LDAP],
     )
     async def list_ldap_groups(
+        group_filter: Annotated[str, Field(min_length=1, description="LDAP group search filter")],
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
     ) -> dict:
@@ -26,7 +27,7 @@ def register_ldap_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            params = {"pageNumber": page, "pageSize": page_size}
+            params = {"pageNumber": page, "pageSize": page_size, "filter": group_filter}
             data, headers = await client.get_with_headers("/ldap/groups", params=params)
             total_count = headers.get("X-Total-Count", len(data))
 
@@ -58,7 +59,7 @@ def register_ldap_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(
         description="Add an LDAP group mapping to a team",
-        tags=[Scopes.READ_LDAP],
+        tags=[Scopes.WRITE_LDAP],
     )
     async def add_ldap_mapping(
         team_uuid: Annotated[str, Field(description="Team UUID")],

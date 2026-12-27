@@ -1,145 +1,77 @@
-"""
-Tests for BOM validation edge cases.
-Targets base64 encoding line in validate_bom.
-"""
+"""Verify the v5 upload and export contracts at the HTTP boundary."""
 
 import base64
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
+import httpx
 import pytest
+from fastmcp import Client
 
 from dependency_track_mcp.client import DependencyTrackClient
-from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.tools.bom import register_bom_tools
-from tests.utils import find_tool
+from dependency_track_mcp.tools.vex import register_vex_tools
 
 
 @pytest.fixture
-def register_tools(mcp):
-    """Register BOM tools."""
+async def uploads(mcp, settings):
     register_bom_tools(mcp)
-    return mcp
+    register_vex_tools(mcp)
+    client = DependencyTrackClient(settings)
+    try:
+        with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+            async with Client(mcp) as session:
+                yield session
+    finally:
+        await client.close()
 
 
-class TestBOMValidation:
-    """Tests for BOM validation."""
+async def test_no_nonexistent_validation_route(uploads):
+    assert "validate_bom" not in {tool.name for tool in await uploads.list_tools()}
 
-    @pytest.mark.asyncio
-    async def test_validate_bom_success(self, register_tools):
-        """Test validating a valid BOM."""
-        bom_content = '{"bomFormat": "CycloneDX", "specVersion": "1.4"}'
 
-        validation_response = {
-            "valid": True,
-            "validationErrors": [],
-        }
+@pytest.mark.parametrize("kind", ["bom", "vex"])
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+async def test_cyclonedx_upload(uploads, respx_mock, kind, method):
+    content = '{"bomFormat":"CycloneDX","metadata":{"supplier":{"name":"Água"}}}'
+    target = respx_mock.route(method=method, path=f"/api/v1/{kind}").respond(
+        json={"token": "token-1", "projectUuid": "project-1"}
+    )
+    tool = f"upload_{kind}" + ("_post" if method == "POST" else "")
+    result = await uploads.call_tool(tool, {"project_uuid": "project-1", kind: content})
+    assert result.data["token"] == "token-1"
+    assert result.data["projectUuid"] == "project-1"
+    request = target.calls.last.request
+    if method == "POST":
+        assert request.headers["Content-Type"].startswith("multipart/form-data; boundary=")
+        assert f'name="{kind}"; filename='.encode() in request.content
+        assert content.encode() in request.content
+        assert b'name="project"' in request.content
+    else:
+        assert request.headers["Content-Type"] == "application/json"
+        assert base64.b64encode(content.encode()) in request.content
 
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=validation_response)
-            mock_get_instance.return_value = mock_client
 
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom=bom_content)
+@pytest.mark.parametrize("status", ["FAILED", "COMPLETED", None])
+async def test_bom_terminal_status(uploads, respx_mock, status):
+    payload = {"processing": False}
+    if status:
+        payload["status"] = status
+    respx_mock.get(path="/api/v1/event/token/token-1").respond(json=payload)
+    result = await uploads.call_tool("check_bom_processing", {"token": "token-1"})
+    assert result.data["status"] == status
+    assert (status or "No processing") in result.data["message"]
 
-            assert result["valid"] is True
-            assert result["validationErrors"] == []
 
-            # Verify base64 encoding was done correctly
-            call_args = mock_client.post.call_args
-            assert call_args is not None
-            posted_data = call_args[1]["data"]
-
-            # Decode and verify the BOM was encoded correctly
-            encoded_bom = posted_data["bom"]
-            decoded_bom = base64.b64decode(encoded_bom).decode("utf-8")
-            assert decoded_bom == bom_content
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_with_errors(self, register_tools):
-        """Test validating an invalid BOM with errors."""
-        bom_content = '{"invalid": "content"}'
-
-        validation_response = {
-            "valid": False,
-            "validationErrors": ["Missing required field: bomFormat"],
-        }
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=validation_response)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom=bom_content)
-
-            assert result["valid"] is False
-            assert len(result["validationErrors"]) > 0
-
-            # Verify base64 encoding line was executed
-            call_args = mock_client.post.call_args
-            assert call_args is not None
-            posted_data = call_args[1]["data"]
-            assert "bom" in posted_data
-
-            # Verify we can decode it
-            decoded_bom = base64.b64decode(posted_data["bom"]).decode("utf-8")
-            assert decoded_bom == bom_content
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_empty_content(self, register_tools):
-        """Test validating with empty BOM content."""
-        tool = find_tool(register_tools, "validate_bom")
-        assert tool is not None
-        result = await tool.fn(bom="")
-
-        assert "error" in result
-        assert result["error"] == "BOM content is required"
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_unicode_content(self, register_tools):
-        """Test validating BOM with unicode content."""
-        # BOM with unicode characters
-        bom_content = '{"bomFormat": "CycloneDX", "description": "Test with émojis 🚀"}'
-
-        validation_response = {
-            "valid": True,
-            "validationErrors": [],
-        }
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=validation_response)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom=bom_content)
-
-            assert result["valid"] is True
-
-            # Verify unicode was preserved through base64 encoding/decoding
-            call_args = mock_client.post.call_args
-            posted_data = call_args[1]["data"]
-            decoded_bom = base64.b64decode(posted_data["bom"]).decode("utf-8")
-            assert decoded_bom == bom_content
-            assert "émojis 🚀" in decoded_bom
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_error_handling(self, register_tools):
-        """Test validate_bom error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            error = DependencyTrackError("Server error")
-            error.details = {"status": 500}
-            mock_client.post = AsyncMock(side_effect=error)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom='{"test": "bom"}')
-
-            assert "error" in result
-            assert result["error"] == "Server error"
+@pytest.mark.parametrize("variant", ["withVulnerabilities", "vdr"])
+async def test_export_project_bom_xml(uploads, respx_mock, variant):
+    route = respx_mock.get(path="/api/v1/bom/cyclonedx/project/p1").mock(
+        return_value=httpx.Response(200, text="<bom/>")
+    )
+    result = await uploads.call_tool(
+        "export_project_bom",
+        {"project_uuid": "p1", "format": "xml", "variant": variant, "version": "1.6"},
+    )
+    request = route.calls.last.request
+    assert request.headers["Accept"] == "application/vnd.cyclonedx+xml"
+    assert dict(request.url.params) == {"format": "xml", "variant": variant, "version": "1.6"}
+    assert result.data["bom"] == "<bom/>"

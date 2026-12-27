@@ -23,8 +23,9 @@ def register_event_tools(mcp: FastMCP) -> None:
         """
         Check if a background task is still being processed.
 
-        Returns whether the task associated with the given token is
-        still in the processing queue or has completed.
+        Returns processing and, for known tokens, status (PENDING,
+        RUNNING, COMPLETED or FAILED). A false processing flag alone
+        does not establish that the task succeeded.
 
         Useful for polling the status of BOM uploads, vulnerability
         analysis, and other async operations.

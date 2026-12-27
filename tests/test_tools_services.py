@@ -178,8 +178,9 @@ class TestCreateServiceTool:
             assert payload["group"] == "backend"
             assert payload["endpoints"] == ["db.example.com:3306"]
             assert payload["authenticated"] is True
-            assert payload["xTrustBoundary"] is True
+            assert payload["crossesTrustBoundary"] is True
             assert payload["provider"]["name"] == "MySQL"
+            assert payload["provider"]["urls"] == ["https://mysql.com"]
 
     @pytest.mark.asyncio
     async def test_create_service_minimal(self, register_tools):
@@ -197,7 +198,7 @@ class TestCreateServiceTool:
             payload = call_args[1]["data"]
             assert payload["name"] == "Simple Service"
             assert "project" in payload
-            assert len(payload) >= 2
+            assert payload["endpoints"] == []
 
     @pytest.mark.asyncio
     async def test_create_service_error(self, register_tools):

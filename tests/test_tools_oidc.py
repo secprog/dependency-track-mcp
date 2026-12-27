@@ -34,7 +34,7 @@ class TestOidcAvailableTool:
 
             assert "available" in result
             assert result["available"] is True
-            mock_client.get.assert_called_once_with("/oidc/available")
+            mock_client.get.assert_called_once_with("/oidc/available", accept="text/plain")
 
     @pytest.mark.asyncio
     async def test_oidc_available_false(self, register_tools):

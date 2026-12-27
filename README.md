@@ -1,65 +1,45 @@
-# Dependency Track MCP Server
+# Dependency-Track MCP Server
 
-[![Tests](https://img.shields.io/badge/tests-909%20passing-brightgreen)](https://github.com/secprog/dependency-track-mcp)
-[![Code Coverage](https://img.shields.io/badge/code%20coverage-100%25-brightgreen)](https://github.com/secprog/dependency-track-mcp)
-[![API Coverage](https://img.shields.io/badge/API%20coverage-100%25-brightgreen)](https://github.com/secprog/dependency-track-mcp)
-[![Code Quality](https://img.shields.io/badge/ruff-passing-brightgreen)](https://github.com/secprog/dependency-track-mcp)
-[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://github.com/secprog/dependency-track-mcp)
-[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+Use this [Model Context Protocol](https://modelcontextprotocol.io/) server to manage OWASP Dependency-Track projects, inspect dependencies, triage findings and exchange CycloneDX documents.
 
-An MCP (Model Context Protocol) server for [OWASP Dependency Track](https://dependencytrack.org/) - enabling AI assistants to interact with your Software Composition Analysis platform.
+## Choose a version
 
-**✨ Complete API Coverage**: 100% of Dependency Track API v4.13.6 endpoints implemented with 909 passing tests and 100% code coverage.
+| Dependency-Track server | MCP branch | GitHub release |
+| --- | --- | --- |
+| **v5** (targets 5.2.x) | [main](https://github.com/secprog/dependency-track-mcp/tree/main) | [v5.0.0](https://github.com/secprog/dependency-track-mcp/releases/tag/v5.0.0) |
+| **v4** | [dependencytrack-v4-mcp](https://github.com/secprog/dependency-track-mcp/tree/dependencytrack-v4-mcp) | [v4.0.0](https://github.com/secprog/dependency-track-mcp/releases/tag/v4.0.0) |
 
-## Features
+Choose the branch that matches your API server. Release numbers identify the MCP package. Upgrading the MCP does not migrate a Dependency-Track database.
 
-### 🎯 Core SCA Capabilities
-- **Project Management** (28 tools): Full lifecycle, hierarchies, cloning, batch operations, tags
-- **Component Analysis** (24 tools): Dependencies, CPE/PURL/SWID, internal identification, licensing
-- **Vulnerability Management** (22 tools): CRUD operations, assignments, affected project queries
-- **Finding Analysis** (12 tools): Triage decisions, analysis states, comments, suppression
-- **Security Metrics** (16 tools): Portfolio/project metrics, historical data, trends
-- **Policy Compliance** (18 tools): Policy management, conditions, violations, enforcement
-- **SBOM Operations** (8 tools): Upload/export CycloneDX/SPDX, validation, token-based upload
-- **Search** (6 tools): Advanced search across projects, components, vulnerabilities, services
+## Moving an MCP client to v5
 
-### 📚 Reference Data & Metadata
-- **Licenses** (10 tools): License and license group management with SPDX support
-- **Tags** (9 tools): Project/policy tagging, collection projects
-- **CWE** (2 tools): Common Weakness Enumeration reference data
-- **Repositories** (8 tools): Repository type management, metadata resolution
-- **Services** (8 tools): Service component tracking and management
-- **VEX** (3 tools): Vulnerability Exploitability eXchange documents
+This branch targets the [5.2.x server](https://github.com/DependencyTrack/dependency-track/tree/5.2.x). The server exposes both REST v1 and REST v2. Set `DEPENDENCY_TRACK_URL` to the API server's base URL, including any reverse-proxy path, **without** an `/api` suffix. The client selects the appropriate route and sends the configured API key in the `X-Api-Key` header for authenticated requests. Use `get_version` to check the backend, then refresh your MCP tool catalog.
 
-### 🔧 Administration & Configuration
-- **Teams** (8 tools): Team management, API key generation
-- **Users** (11 tools): LDAP and managed users, team membership
-- **Permissions** (4 tools): Fine-grained permission management
-- **ACL** (7 tools): Project-team access control mappings
-- **Notifications** (17 tools): Publishers, rules, alerts, testing (Slack, email, webhooks, etc.)
-- **LDAP** (3 tools): LDAP integration and team synchronization
-- **OIDC** (6 tools): OpenID Connect group management and mappings
-- **Properties** (11 tools): Custom project/component properties, system configuration
+For the backend cutover, follow the [upstream migration guide](https://github.com/DependencyTrack/dependency-track/blob/5.2.x/V5_MIGRATION.md), [v4 data migration procedure](https://dependencytrack.github.io/docs/next/guides/administration/migrating-from-v4/) and [API changes](https://dependencytrack.github.io/docs/next/reference/api/v5-breaking-changes/). Pin a specific v5 API server image. The bundled v4 image has no v5 equivalent. When [running both versions](https://dependencytrack.github.io/docs/next/guides/administration/running-v4-and-v5-in-parallel/), use separate MCP processes, URLs and keys.
 
-### 🛠️ System & Integrations
-- **Version** (1 tool): Application version and build information
-- **Badges** (3 tools): SVG badge generation for vulnerabilities
-- **Calculator** (1 tool): CVSS v2/v3 score calculation
-- **Integrations** (4 tools): Third-party integration management
-- **Events** (1 tool): System event monitoring
+### Tool changes
+
+| Workflow | How to call it on v5 |
+| --- | --- |
+| List results | Pass `page` and `page_size` to numbered tools. Check `total` for more results, especially for teams, findings and affected projects. Unknown vulnerabilities return an empty affected-project page. |
+| Search | `search` returns the first page per resource with separate pagination and errors. Continue with the individual search tools. Searches use server filters without Lucene fuzzy matching. `search_services` requires `project_uuid`. |
+| Find components | `search_components`, `find_component_by_hash` and `find_component_by_purl` use REST v2. Pass the opaque `next_page_token` back as `page_token` until absent or null. `total_type=AT_LEAST` indicates a lower bound. PURL matching uses a prefix. A component UUID identifies one owning project. |
+| Projects | Use `list_project_properties` and `get_project_children` for related records. `clone_project` returns the new `project.uuid` and accepts `version_is_latest`. Omit classifier instead of sending `NONE`. Project property updates change values only. |
+| Findings and policies | Read `vulnerability.cwes` as objects containing `cweId` and `name`. Use `is_kev` or `get_vulnerability_kev_assertions` for known exploitation. Analysis requires `VULNERABILITY_ANALYSIS`. For CEL policy conditions provide `violation_type` and send the full condition on updates. |
+| BOM and VEX | Provide raw CycloneDX text. The tools handle Base64 or multipart uploads. Poll `check_bom_processing` with the returned token and check `status` for failures. Additional vulnerability read permissions are required for `withVulnerabilities` and `vdr`. For VEX use `export_project_vex`. |
+| Notifications | Discover `extension_name` using `list_notification_publisher_extensions`. Create rules with `publisher_uuid` and `scope`, then configure or enable them through `update_notification_rule`. Scheduled rules require `notify_on`. Use `filter_expression` for CEL and review v5 notification templates. `test_notification_publisher` takes a rule UUID. SMTP testing checks connectivity. |
+| Credentials | Supply a managed `password_secret_name` when configuring authenticated repositories. The `ENCRYPTEDSTRING` property type and `VIEW_BADGES` permission were removed upstream. Badges must be enabled server-side. |
+
+Removed tools: `reindex_search`, `search_vulnerable_software`, `list_osv_ecosystems`, `list_inactive_osv_ecosystems`, `restore_default_templates`, `validate_bom` and `get_current_user`. For mirror status use `get_latest_vuln_data_source_mirror_run`. For the configured team key use `get_current_team`. Validate CycloneDX input before uploading it.
 
 ## Installation
 
-```bash
-pip install dependency-track-mcp
-```
-
-Or install from source:
+Use Python 3.10+ and an isolated virtual environment. Install from this branch or download the matching wheel from the releases above.
 
 ```bash
-git clone https://github.com/secprog/dependency-track-mcp.git
+git clone --branch main https://github.com/secprog/dependency-track-mcp.git
 cd dependency-track-mcp
-pip install -e .
+python -m pip install .
 ```
 
 ## Configuration
@@ -205,7 +185,7 @@ Point your MCP client at the HTTP endpoint and include a Bearer token:
 
 ## MCP Scopes
 
-The server implements **fine-grained OAuth 2.1 scopes** for precise access control:
+The following scope names describe tool groups. Use a least-privilege Dependency-Track API key and restrict access to the MCP endpoint. Tool tags alone do not enforce per-tool authorization.
 
 ### Core SCA Operations
 
@@ -271,8 +251,6 @@ The server implements **fine-grained OAuth 2.1 scopes** for precise access contr
 | `system:version` | Version and system info |
 | `system:badges` | Project badges |
 | `system:calculator` | CVSS calculator |
-| `system:integrations` | Manage integrations |
-| `system:events` | View system events |
 
 **Token Scope Claims**: Your OAuth tokens should include scopes in one of these formats:
 
@@ -281,84 +259,16 @@ The server implements **fine-grained OAuth 2.1 scopes** for precise access contr
 "scopes": "read:projects read:vulnerabilities write:analysis"
 ```
 
-## Available Tools
+## Available tools
 
-**Complete API Coverage**: All 160+ endpoints from Dependency Track API v4.13.6 are implemented and tested.
-
-Tool groups are registered in [src/dependency_track_mcp/tools](src/dependency_track_mcp/tools):
-
-### Core SCA Tools
-- **Projects** (28 tools): Full project lifecycle, hierarchies, cloning, batch operations
-- **Components** (24 tools): Component management, dependencies, CPE, PURL, SWID
-- **Vulnerabilities** (22 tools): Vulnerability CRUD, assignments, affected projects
-- **Findings** (12 tools): Finding analysis, triage, comments, suppression
-- **Metrics** (16 tools): Portfolio and project metrics with historical data
-- **Policies** (18 tools): Policy management, conditions, violations, enforcement
-- **BOM** (8 tools): Upload/export SBOMs (CycloneDX/SPDX), token-based upload
-- **Search** (6 tools): Advanced search across projects, components, vulnerabilities
-
-### Reference Data Tools
-- **Licenses** (10 tools): License and license group management
-- **Tags** (9 tools): Tag management, project/policy associations
-- **CWE** (2 tools): Common Weakness Enumeration reference
-- **Repositories** (8 tools): Repository type management and metadata
-- **Services** (8 tools): Service component tracking
-- **VEX** (3 tools): Vulnerability Exploitability eXchange documents
-
-### Properties Tools
-- **Project Properties** (4 tools): Custom project metadata
-- **Component Properties** (4 tools): Custom component metadata
-- **Config Properties** (3 tools): System configuration management
-
-### Administration Tools
-- **Teams** (8 tools): Team management and API key operations
-- **Users** (11 tools): User management, LDAP/managed users, team membership
-- **Permissions** (4 tools): Permission management and assignments
-- **ACL** (7 tools): Project-team access control mappings
-- **Notifications** (17 tools): Publishers, rules, alerts, and testing
-- **LDAP** (3 tools): LDAP integration and team mappings
-- **OIDC** (6 tools): OpenID Connect group management
-
-### System & Integration Tools
-- **Version** (1 tool): Application version and build info
-- **Badges** (3 tools): SVG badge generation for projects
-- **Calculator** (1 tool): CVSS score calculation
-- **Integrations** (4 tools): Third-party integration management
-- **Events** (1 tool): System event monitoring
-
-## Quality & Testing
-
-### Test Coverage
-
-- **909 tests** - 100% passing
-- **100% code coverage** - All 3,313 lines of code fully tested
-- **100% API coverage** - All Dependency Track API v4.13.6 endpoints
-- **Unit tests** - Client, config, OAuth, models, scopes, all tools
-- **Integration tests** - End-to-end tool validation
-- **Mock-based** - Fast execution with respx HTTP mocking
-
-### Code Quality
-
-- **Ruff** - All linting rules pass (E, F, I, N, W, UP)
-- **Type hints** - Full type annotation coverage
-- **Pydantic** - Validated models for all API types
-- **Async-first** - All I/O operations use async/await
-- **Error handling** - Comprehensive exception hierarchy
-
-### Security Standards
-
-- **OAuth 2.1** - Full JWT validation with JWKS
-- **HTTPS/TLS** - Certificate verification enabled by default
-- **Scope validation** - Fine-grained permission checks
-- **Input validation** - Pydantic models for all inputs
-- **No secrets in logs** - Sensitive data properly masked
+Use MCP `tools/list` to inspect the registered tools and input schemas. Tool groups cover projects, components, vulnerabilities, findings, metrics, policies, SBOMs, VEX, search, reference data and administration. The [tool modules](src/dependency_track_mcp/tools) contain the implementations.
 
 ## Development
 
 ### Setup
 
 ```bash
-git clone https://github.com/secprog/dependency-track-mcp.git
+git clone --branch main https://github.com/secprog/dependency-track-mcp.git
 cd dependency-track-mcp
 pip install -e ".[dev]"
 ```
@@ -366,10 +276,10 @@ pip install -e ".[dev]"
 ### Running Tests
 
 ```bash
-# Run all tests (909 tests)
+# Run all tests
 pytest
 
-# Run with coverage report (100% coverage)
+# Run with coverage report
 pytest --cov=src/dependency_track_mcp --cov-report=html
 
 # Run specific test categories
@@ -399,18 +309,17 @@ This MCP server implements OAuth 2.1 bearer token authorization as required by t
 
 **Key Security Features**:
 - 🔐 **OAuth 2.1 Bearer Tokens** - Required per MCP specification
-- ✅ **JWT Validation** - Structure, expiration, issuer, and scope validation
+- ✅ **JWT Validation** - Signature, expiration and issuer validation
 - 🔒 **HTTPS/TLS** - Certificate verification enabled by default
 - 🔑 **Secure API Key Management** - Backend keys via environment variables only
-- 🛡️ **Input Validation** - Pydantic models for all inputs/outputs
+- 🛡️ **Input Validation** - MCP tool argument schemas
 - 🚫 **No Token Passthrough** - OAuth tokens not sent to backend
-- 📊 **Scope-Based Authorization** - Fine-grained permission control
 - ⚡ **Retry/Backoff** - Resilient HTTP client with retries
 
 **OAuth 2.1 Requirements**:
 - All requests must include valid Bearer token in Authorization header
 - Tokens must be valid JWTs with required claims (`sub`, `iat`, `exp`, `scope`/`scopes`)
-- Server validates token expiration, issuer, and required scopes
+- Server validates token expiration, issuer and configured audience
 - MCP client is responsible for obtaining tokens from OAuth provider
 - Token signature verification is performed using JWKS (auto-derived from issuer)
 

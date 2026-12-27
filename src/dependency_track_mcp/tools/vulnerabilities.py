@@ -1,6 +1,7 @@
 """Vulnerability tools for Dependency Track."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -8,6 +9,10 @@ from pydantic import Field
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.scopes import Scopes
+
+
+def _vuln_path(source: str, vuln_id: str) -> str:
+    return f"/vulnerability/source/{quote(source, safe='')}/vuln/{quote(vuln_id, safe='')}"
 
 
 def register_vulnerability_tools(mcp: FastMCP) -> None:
@@ -61,8 +66,25 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/vulnerability/source/{source}/vuln/{vuln_id}")
+            data = await client.get(_vuln_path(source, vuln_id))
             return {"vulnerability": data}
+        except DependencyTrackError as e:
+            return {"error": str(e), "details": e.details}
+
+    @mcp.tool(
+        description="List known exploited vulnerability (KEV) assertions, including aliases",
+        tags=[Scopes.READ_VULNERABILITIES],
+    )
+    async def get_vulnerability_kev_assertions(
+        source: Annotated[str, Field(description="Vulnerability source (NVD, GITHUB, OSV)")],
+        vuln_id: Annotated[str, Field(description="Vulnerability ID (e.g., CVE-2021-44228)")],
+    ) -> dict:
+        """Return the KEV assertions reported by Dependency-Track v5."""
+        try:
+            client = get_client()
+            return await client.get_v2(
+                f"/vulns/{quote(source, safe='')}/{quote(vuln_id, safe='')}/kev-assertions"
+            )
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
@@ -84,7 +106,7 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Get all projects affected by a specific vulnerability",
+        description="Get a page of projects affected by a specific vulnerability",
         tags=[Scopes.READ_VULNERABILITIES],
     )
     async def get_affected_projects(
@@ -97,16 +119,16 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
     ) -> dict:
         """
-        Get all projects affected by a specific vulnerability.
+        Get a page of projects affected by a specific vulnerability.
 
-        Useful for understanding the portfolio-wide impact of a CVE
-        and prioritizing remediation efforts.
+        Returns project summaries with affectedComponentUuids.
+        Unknown vulnerabilities yield an empty page.
         """
         try:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
             data, headers = await client.get_with_headers(
-                f"/vulnerability/source/{source}/vuln/{vuln_id}/projects",
+                f"{_vuln_path(source, vuln_id)}/projects",
                 params=params,
             )
             total_count = headers.get("X-Total-Count", len(data))
@@ -167,11 +189,11 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            params = {"pageNumber": page, "pageSize": page_size}
-            data, headers = await client.get_with_headers(
-                f"/vulnerability/project/{project_uuid}", params=params
-            )
+            # This deprecated route still returns all rows in v5.2, ignoring paging.
+            data, headers = await client.get_with_headers(f"/vulnerability/project/{project_uuid}")
             total_count = headers.get("X-Total-Count", len(data))
+            start = (page - 1) * page_size
+            data = data[start : start + page_size]
 
             return {
                 "vulnerabilities": data,
@@ -201,6 +223,7 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         recommendation: Annotated[
             str | None, Field(description="Remediation recommendation")
         ] = None,
+        cvss_v4_vector: Annotated[str | None, Field(description="CVSS v4 vector string")] = None,
     ) -> dict:
         """
         Create a new internal vulnerability.
@@ -221,8 +244,10 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
                 payload["severity"] = severity
             if cvss_v3_vector:
                 payload["cvssV3Vector"] = cvss_v3_vector
+            if cvss_v4_vector:
+                payload["cvssV4Vector"] = cvss_v4_vector
             if cwe_ids:
-                payload["cwes"] = [{"cweId": cwe_id} for cwe_id in cwe_ids]
+                payload["cwes"] = cwe_ids
             if recommendation:
                 payload["recommendation"] = recommendation
 
@@ -249,6 +274,7 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         recommendation: Annotated[
             str | None, Field(description="New remediation recommendation")
         ] = None,
+        cvss_v4_vector: Annotated[str | None, Field(description="CVSS v4 vector string")] = None,
     ) -> dict:
         """
         Update an existing internal vulnerability.
@@ -270,6 +296,8 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
                 existing["severity"] = severity
             if cvss_v3_vector is not None:
                 existing["cvssV3Vector"] = cvss_v3_vector
+            if cvss_v4_vector is not None:
+                existing["cvssV4Vector"] = cvss_v4_vector
             if recommendation is not None:
                 existing["recommendation"] = recommendation
 
@@ -305,12 +333,11 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         """
         Generate a new internal vulnerability identifier.
 
-        Returns the next available ID in the format INT-XXXX.
         Use this before creating a new internal vulnerability.
         """
         try:
             client = get_client()
-            data = await client.get("/vulnerability/vulnId")
+            data = await client.get_text("/vulnerability/vulnId")
             return {"vuln_id": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -335,9 +362,7 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.post(
-                f"/vulnerability/source/{source}/vuln/{vuln_id}/component/{component_uuid}"
-            )
+            await client.post(f"{_vuln_path(source, vuln_id)}/component/{component_uuid}")
             return {"message": "Vulnerability assigned to component successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -361,9 +386,7 @@ def register_vulnerability_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete(
-                f"/vulnerability/source/{source}/vuln/{vuln_id}/component/{component_uuid}"
-            )
+            await client.delete(f"{_vuln_path(source, vuln_id)}/component/{component_uuid}")
             return {"message": "Vulnerability unassigned from component successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

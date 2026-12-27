@@ -68,9 +68,7 @@ class TestDependencyTrackClient:
     @pytest.mark.asyncio
     async def test_get_success(self, client):
         """Test successful GET request."""
-        mock_response = MagicMock(spec=httpx.Response)
-        mock_response.is_success = True
-        mock_response.json.return_value = {"id": 1, "name": "Test"}
+        mock_response = httpx.Response(200, json={"id": 1, "name": "Test"})
 
         with patch.object(client, "_request_with_retry", return_value=mock_response):
             result = await client.get("/test")
@@ -79,10 +77,7 @@ class TestDependencyTrackClient:
     @pytest.mark.asyncio
     async def test_get_with_headers_success(self, client):
         """Test successful GET with headers."""
-        mock_response = MagicMock(spec=httpx.Response)
-        mock_response.is_success = True
-        mock_response.json.return_value = [{"id": 1}]
-        mock_response.headers = {"x-total-count": "1"}
+        mock_response = httpx.Response(200, json=[{"id": 1}], headers={"X-Total-Count": "1"})
 
         with patch.object(client, "_request_with_retry", return_value=mock_response):
             data, headers = await client.get_with_headers("/test")

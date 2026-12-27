@@ -29,8 +29,7 @@ def register_calculator_tools(mcp: FastMCP) -> None:
         """
         Calculate CVSS scores from a vector string.
 
-        Returns the base score, impact sub-score, and exploitability sub-score.
-        Supports CVSS v2, v3.0, and v3.1 vectors.
+        Returns applicable scores for CVSS v2, v3.0, v3.1, and v4.0 vectors.
         """
         try:
             client = get_client()

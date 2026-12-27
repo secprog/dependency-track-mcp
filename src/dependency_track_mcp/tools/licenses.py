@@ -58,9 +58,11 @@ def register_license_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            params = {"pageNumber": page, "pageSize": page_size}
-            data, headers = await client.get_with_headers("/license/concise", params=params)
+            # This route returns the full list and ignores pageNumber and pageSize.
+            data, headers = await client.get_with_headers("/license/concise")
             total_count = headers.get("X-Total-Count", len(data))
+            start = (page - 1) * page_size
+            data = data[start : start + page_size]
 
             return {
                 "licenses": data,
@@ -96,7 +98,7 @@ def register_license_tools(mcp: FastMCP) -> None:
     )
     async def create_license(
         name: Annotated[str, Field(description="License name")],
-        license_id: Annotated[str | None, Field(description="Custom license ID")] = None,
+        license_id: Annotated[str, Field(min_length=1, description="Custom license ID")],
         license_text: Annotated[str | None, Field(description="Full license text")] = None,
         header: Annotated[str | None, Field(description="License header text")] = None,
         template: Annotated[str | None, Field(description="License template")] = None,
@@ -117,21 +119,20 @@ def register_license_tools(mcp: FastMCP) -> None:
             client = get_client()
             payload = {
                 "name": name,
+                "licenseId": license_id,
                 "isOsiApproved": is_osi_approved,
                 "isFsfLibre": is_fsf_libre,
                 "isDeprecatedLicenseId": is_deprecated_license_id,
             }
 
-            if license_id:
-                payload["licenseId"] = license_id
             if license_text:
                 payload["licenseText"] = license_text
             if header:
-                payload["header"] = header
+                payload["standardLicenseHeader"] = header
             if template:
-                payload["template"] = template
+                payload["standardLicenseTemplate"] = template
             if comment:
-                payload["comment"] = comment
+                payload["licenseComments"] = comment
             if see_also:
                 payload["seeAlso"] = see_also
 

@@ -42,6 +42,7 @@ def register_vex_tools(mcp: FastMCP) -> None:
             data = await client.put("/vex", data=payload)
             return {
                 "token": data.get("token") if data else None,
+                "projectUuid": data.get("projectUuid") if data else None,
                 "message": "VEX document uploaded successfully",
             }
         except DependencyTrackError as e:
@@ -63,17 +64,14 @@ def register_vex_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
 
-            # Base64 encode the VEX
-            vex_encoded = base64.b64encode(vex.encode("utf-8")).decode("utf-8")
-
-            payload = {
-                "project": project_uuid,
-                "vex": vex_encoded,
-            }
-
-            data = await client.post("/vex", data=payload)
+            data = await client.post_multipart(
+                "/vex",
+                data={"project": project_uuid},
+                files={"vex": ("vex", vex.encode(), "application/octet-stream")},
+            )
             return {
                 "token": data.get("token") if data else None,
+                "projectUuid": data.get("projectUuid") if data else None,
                 "message": "VEX document uploaded successfully",
             }
         except DependencyTrackError as e:
@@ -94,7 +92,9 @@ def register_vex_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/vex/cyclonedx/project/{project_uuid}")
+            data = await client.get(
+                f"/vex/cyclonedx/project/{project_uuid}", accept="application/vnd.cyclonedx+json"
+            )
             return {"vex": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

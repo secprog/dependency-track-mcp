@@ -236,7 +236,6 @@ class TestUpdateProjectPropertyTool:
                 group_name="custom",
                 property_name="count",
                 property_value="100",
-                property_type="INTEGER",
             )
 
             call_args = mock_client.post.call_args
@@ -244,7 +243,7 @@ class TestUpdateProjectPropertyTool:
             assert payload["groupName"] == "custom"
             assert payload["propertyName"] == "count"
             assert payload["propertyValue"] == "100"
-            assert payload["propertyType"] == "INTEGER"
+            assert "propertyType" not in payload
 
     @pytest.mark.asyncio
     async def test_update_project_property_error(self, register_tools):
@@ -290,8 +289,8 @@ class TestDeleteProjectPropertyTool:
             assert "deleted" in result["message"].lower()
             call_args = mock_client.delete.call_args
             assert call_args[0][0] == "/project/proj-123/property"
-            assert call_args[1]["params"]["groupName"] == "metadata"
-            assert call_args[1]["params"]["propertyName"] == "owner"
+            assert call_args[1]["data"]["groupName"] == "metadata"
+            assert call_args[1]["data"]["propertyName"] == "owner"
 
     @pytest.mark.asyncio
     async def test_delete_project_property_error(self, register_tools):

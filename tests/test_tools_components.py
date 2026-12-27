@@ -98,21 +98,36 @@ class TestFindComponentByPurlTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_data)
+            mock_client.get_v2 = AsyncMock(
+                return_value={
+                    "items": mock_data,
+                    "next_page_token": "next",
+                    "total": {"count": 17, "type": "AT_LEAST"},
+                }
+            )
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "find_component_by_purl")
             assert tool is not None
-            result = await tool.fn(purl="pkg:npm/lodash@4.17.21")
+            result = await tool.fn(purl="pkg:npm/lodash@4.17.21", page_size=1, page_token="prev")
 
-            assert "components" in result
+            mock_client.get_v2.assert_awaited_once_with(
+                "/components",
+                params={"purl_prefix": "pkg:npm/lodash@4.17.21", "limit": 1, "page_token": "prev"},
+            )
+            assert result == {
+                "components": mock_data,
+                "next_page_token": "next",
+                "total": 17,
+                "total_type": "AT_LEAST",
+            }
 
     @pytest.mark.asyncio
     async def test_find_by_purl_error(self, register_tools):
         """Test finding component by PURL with error."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Boom"))
+            mock_client.get_v2 = AsyncMock(side_effect=DependencyTrackError("Boom"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "find_component_by_purl")
@@ -128,30 +143,39 @@ class TestFindComponentByHashTool:
     @pytest.mark.asyncio
     async def test_find_by_hash_success(self, register_tools):
         """Test finding component by hash."""
-        mock_data = [{"uuid": "comp-1", "sha256": "abc123"}]
+        mock_data = [{"uuid": "comp-1", "hashes": {"sha256": "a" * 64}}]
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_data)
+            mock_client.get_v2 = AsyncMock(
+                return_value={
+                    "items": mock_data,
+                    "next_page_token": "next",
+                    "total": {"count": 17, "type": "AT_LEAST"},
+                }
+            )
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "find_component_by_hash")
             assert tool is not None
-            result = await tool.fn(hash_value="abc123")
+            result = await tool.fn(hash_value="a" * 64)
 
-            assert "components" in result
+            mock_client.get_v2.assert_awaited_once_with(
+                "/components", params={"hash": "a" * 64, "hash_type": "SHA_256", "limit": 100}
+            )
+            assert result["components"] == mock_data
 
     @pytest.mark.asyncio
     async def test_find_by_hash_error(self, register_tools):
         """Test finding component by hash with error."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Boom"))
+            mock_client.get_v2 = AsyncMock(side_effect=DependencyTrackError("Boom"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "find_component_by_hash")
             assert tool is not None
-            result = await tool.fn(hash_value="abc123")
+            result = await tool.fn(hash_value="a" * 64)
 
             assert "error" in result
 
@@ -200,16 +224,15 @@ class TestGetComponentProjectsTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(
-                return_value=(mock_data, {"X-Total-Count": "1"})
-            )
+            mock_client.get = AsyncMock(return_value={"uuid": "comp-1", "project": mock_data[0]})
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_component_projects")
             assert tool is not None
             result = await tool.fn(component_uuid="comp-1")
 
-            assert "projects" in result
+            mock_client.get.assert_awaited_once_with("/component/comp-1")
+            assert result["projects"] == mock_data
             assert result["total"] == 1
 
     @pytest.mark.asyncio
@@ -217,7 +240,7 @@ class TestGetComponentProjectsTool:
         """Test getting component projects with error."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get_with_headers = AsyncMock(side_effect=DependencyTrackError("Boom"))
+            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Boom"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_component_projects")
@@ -375,6 +398,9 @@ class TestGetComponentDependencyGraphTool:
             tool = find_tool(register_tools, "get_component_dependency_graph")
             assert tool is not None
             result = await tool.fn(project_uuid="proj-1", component_uuids=["comp-1", "comp-2"])
+            mock_client.get.assert_awaited_once_with(
+                "/component/project/proj-1/dependencyGraph/comp-1|comp-2"
+            )
 
             assert "graph" in result
 
