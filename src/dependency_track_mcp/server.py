@@ -20,6 +20,7 @@ import sys
 
 from fastmcp import FastMCP
 
+from dependency_track_mcp import __version__
 from dependency_track_mcp.client import DependencyTrackClient
 from dependency_track_mcp.config import (
     ConfigurationError,
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 # Create the FastMCP server with metadata
 mcp = FastMCP(
     name="dependency-track",
+    version=__version__,
     instructions="""
     Dependency Track MCP Server - Software Composition Analysis
 

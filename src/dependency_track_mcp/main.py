@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from jose import jwt
 from jose.exceptions import JWTError
 
+from dependency_track_mcp import __version__
 from dependency_track_mcp.config import (
     ConfigurationError,
     cleanup_tls_temp_files,
@@ -44,7 +45,7 @@ mcp_http_app = fastmcp_server.http_app(path="/")
 app = FastAPI(
     title="Dependency Track MCP Server",
     description="MCP server with OAuth 2.1 authentication for OWASP Dependency Track",
-    version="0.1.0",
+    version=__version__,
     lifespan=mcp_http_app.lifespan,
 )
 app.router.redirect_slashes = False
