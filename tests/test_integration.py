@@ -2,7 +2,9 @@
 
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
+from fastmcp import Client
 
 from dependency_track_mcp.client import DependencyTrackClient
 from dependency_track_mcp.config import Settings
@@ -19,6 +21,35 @@ from tests.utils import find_tool, get_registered_tools
 
 class TestMCPServerIntegration:
     """Integration tests for the complete MCP server."""
+
+    @pytest.mark.parametrize(
+        "register, tool, arguments, key",
+        [
+            (register_project_tools, "list_projects", {}, "projects"),
+            (
+                register_component_tools,
+                "list_project_components",
+                {"project_uuid": "p1"},
+                "components",
+            ),
+            (register_search_tools, "search_projects", {"query": "demo"}, "projects"),
+        ],
+    )
+    @pytest.mark.parametrize("headers, total", [({"X-Total-Count": "17"}, 17), ({}, 2)])
+    async def test_pagination_total(
+        self, mcp, mock_client, register, tool, arguments, key, headers, total
+    ):
+        """Report the server total, falling back to page length only when absent."""
+        register(mcp)
+        rows = [{"name": "demo-1"}, {"name": "demo-2"}]
+        mock_client._client.request.return_value = httpx.Response(200, json=rows, headers=headers)
+
+        with patch.object(DependencyTrackClient, "get_instance", return_value=mock_client):
+            async with Client(mcp) as client:
+                result = await client.call_tool(tool, {**arguments, "page_size": 2})
+
+        assert result.data[key] == rows
+        assert result.data["total"] == total
 
     def test_all_tools_registered(self, mcp):
         """Test that all tool modules can be registered."""

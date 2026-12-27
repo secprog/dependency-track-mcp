@@ -78,6 +78,6 @@ def mock_response():
     response = MagicMock(spec=httpx.Response)
     response.status_code = 200
     response.is_success = True
-    response.headers = {"X-Total-Count": "1"}
+    response.headers = httpx.Headers({"X-Total-Count": "1"})
     response.json.return_value = {"test": "data"}
     return response
