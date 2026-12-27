@@ -175,12 +175,12 @@ class TestExportProjectBomTool:
         """Test export_project_bom error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Boom"))
+            mock_client.get_text = AsyncMock(side_effect=DependencyTrackError("Boom"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "export_project_bom")
             assert tool is not None
-            result = await tool.fn(project_uuid="proj-1", format="xml", variant="vex")
+            result = await tool.fn(project_uuid="proj-1", format="xml", variant="vdr")
 
             assert "error" in result
 
@@ -230,7 +230,7 @@ class TestUploadBomPostTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_data)
+            mock_client.post_multipart = AsyncMock(return_value=mock_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "upload_bom_post")
@@ -246,7 +246,7 @@ class TestUploadBomPostTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(side_effect=DependencyTrackError("Boom"))
+            mock_client.post_multipart = AsyncMock(side_effect=DependencyTrackError("Boom"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "upload_bom_post")
@@ -280,7 +280,7 @@ class TestUploadBomPostTool:
                 in result["error"]
             )
             # Ensure no API call was made
-            mock_client.post.assert_not_called()
+            mock_client.post_multipart.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_upload_bom_post_missing_bom_content(self, register_tools):
@@ -297,7 +297,7 @@ class TestUploadBomPostTool:
             assert "error" in result
             assert "BOM content is required" in result["error"]
             # Ensure no API call was made
-            mock_client.post.assert_not_called()
+            mock_client.post_multipart.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_upload_bom_post_with_auto_create_and_project_name(self, register_tools):
@@ -309,7 +309,7 @@ class TestUploadBomPostTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_response)
+            mock_client.post_multipart = AsyncMock(return_value=mock_response)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "upload_bom_post")
@@ -324,67 +324,9 @@ class TestUploadBomPostTool:
             assert "token" in result
 
             # Verify payload was constructed correctly
-            call_args = mock_client.post.call_args
+            call_args = mock_client.post_multipart.call_args
             payload = call_args[1]["data"]
-            assert "bom" in payload
-            assert payload["autoCreate"] is True
+            assert call_args.kwargs["files"]["bom"][1] == bom_content.encode()
+            assert payload["autoCreate"] == "true"
             assert payload["projectName"] == "NewProject"
             assert payload["projectVersion"] == "1.0.0"
-
-
-class TestValidateBomTool:
-    """Tests for validate_bom tool."""
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_valid(self, register_tools):
-        """Test validating valid BOM."""
-        mock_data = {"valid": True, "validationErrors": []}
-        bom_content = '{"bomFormat": "CycloneDX"}'
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_data)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom=bom_content)
-
-            assert result["valid"] is True
-            assert result["validationErrors"] == []
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_invalid(self, register_tools):
-        """Test validating invalid BOM."""
-        mock_data = {
-            "valid": False,
-            "validationErrors": ["Missing required field: components"],
-        }
-        bom_content = "{}"
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=mock_data)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom=bom_content)
-
-            assert result["valid"] is False
-
-    @pytest.mark.asyncio
-    async def test_validate_bom_error(self, register_tools):
-        """Test validate_bom error handling."""
-        bom_content = "{}"
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(side_effect=DependencyTrackError("Boom"))
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "validate_bom")
-            assert tool is not None
-            result = await tool.fn(bom=bom_content)
-
-            assert "error" in result

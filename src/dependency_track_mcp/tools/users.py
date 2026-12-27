@@ -8,6 +8,7 @@ from pydantic import Field
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.scopes import Scopes
+from dependency_track_mcp.tools._admin import editable_fields
 
 
 def register_user_tools(mcp: FastMCP) -> None:
@@ -98,29 +99,14 @@ def register_user_tools(mcp: FastMCP) -> None:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Get information about the current logged-in user",
-        tags=[Scopes.READ_USERS],
-    )
-    async def get_current_user() -> dict:
-        """
-        Get information about the currently authenticated user.
-        """
-        try:
-            client = get_client()
-            data = await client.get("/user/self")
-            return {"user": data}
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
         description="Create a new managed user",
-        tags=[Scopes.READ_USERS],
+        tags=[Scopes.WRITE_USERS],
     )
     async def create_managed_user(
         username: Annotated[str, Field(description="Username")],
         password: Annotated[str, Field(description="Password")],
-        fullname: Annotated[str | None, Field(description="Full name")] = None,
-        email: Annotated[str | None, Field(description="Email address")] = None,
+        fullname: Annotated[str, Field(min_length=1, description="Full name")],
+        email: Annotated[str, Field(min_length=1, description="Email address")],
         force_password_change: Annotated[
             bool, Field(description="Force password change on first login")
         ] = False,
@@ -134,17 +120,14 @@ def register_user_tools(mcp: FastMCP) -> None:
             client = get_client()
             payload = {
                 "username": username,
+                "fullname": fullname,
+                "email": email,
                 "newPassword": password,
                 "confirmPassword": password,
                 "forcePasswordChange": force_password_change,
                 "nonExpiryPassword": non_expiry_password,
                 "suspended": suspended,
             }
-
-            if fullname:
-                payload["fullname"] = fullname
-            if email:
-                payload["email"] = email
 
             data = await client.put("/user/managed", data=payload)
             return {"user": data, "message": "User created successfully"}
@@ -173,7 +156,13 @@ def register_user_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            payload = {"username": username}
+            payload = await editable_fields(
+                client,
+                "/user/managed",
+                "username",
+                username,
+                ("fullname", "email", "forcePasswordChange", "nonExpiryPassword", "suspended"),
+            )
 
             if fullname is not None:
                 payload["fullname"] = fullname
@@ -206,7 +195,7 @@ def register_user_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete("/user/managed", params={"username": username})
+            await client.delete("/user/managed", data={"username": username})
             return {"message": f"User {username} deleted successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -244,7 +233,7 @@ def register_user_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete("/user/ldap", params={"username": username})
+            await client.delete("/user/ldap", data={"username": username})
             return {"message": f"LDAP user {username} deleted successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -282,14 +271,14 @@ def register_user_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete("/user/oidc", params={"username": username})
+            await client.delete("/user/oidc", data={"username": username})
             return {"message": f"OIDC user {username} deleted successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
         description="Add a user to a team",
-        tags=[Scopes.WRITE_USERS],
+        tags=[Scopes.MANAGE_USER_TEAMS],
     )
     async def add_user_to_team(
         username: Annotated[str, Field(description="Username")],
@@ -318,7 +307,7 @@ def register_user_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete(f"/user/{username}/membership", params={"uuid": team_uuid})
+            await client.delete(f"/user/{username}/membership", data={"uuid": team_uuid})
             return {"message": f"User {username} removed from team successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

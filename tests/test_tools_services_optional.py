@@ -90,12 +90,12 @@ class TestServicesOptionalFields:
         existing_data = {
             "uuid": "svc-1",
             "name": "Test Service",
-            "xTrustBoundary": False,
+            "crossesTrustBoundary": False,
         }
         updated_data = {
             "uuid": "svc-1",
             "name": "Test Service",
-            "xTrustBoundary": True,
+            "crossesTrustBoundary": True,
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
@@ -109,11 +109,11 @@ class TestServicesOptionalFields:
             result = await tool.fn(uuid="svc-1", x_trust_boundary=True)
 
             assert "service" in result
-            # Verify that xTrustBoundary was included in the post call
+            # Verify that crossesTrustBoundary was included in the post call
             call_args = mock_client.post.call_args
             assert call_args is not None
             posted_data = call_args[1]["data"]
-            assert posted_data["xTrustBoundary"] is True
+            assert posted_data["crossesTrustBoundary"] is True
 
     @pytest.mark.asyncio
     async def test_update_service_all_optional_fields(self, register_tools):
@@ -126,7 +126,7 @@ class TestServicesOptionalFields:
             "description": "old description",
             "endpoints": ["http://old.example.com"],
             "authenticated": False,
-            "xTrustBoundary": False,
+            "crossesTrustBoundary": False,
         }
         updated_data = {
             "uuid": "svc-1",
@@ -136,7 +136,7 @@ class TestServicesOptionalFields:
             "description": "new description",
             "endpoints": ["http://new.example.com"],
             "authenticated": True,
-            "xTrustBoundary": True,
+            "crossesTrustBoundary": True,
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
@@ -169,4 +169,4 @@ class TestServicesOptionalFields:
             assert posted_data["description"] == "new description"
             assert posted_data["endpoints"] == ["http://new.example.com"]
             assert posted_data["authenticated"] is True
-            assert posted_data["xTrustBoundary"] is True
+            assert posted_data["crossesTrustBoundary"] is True

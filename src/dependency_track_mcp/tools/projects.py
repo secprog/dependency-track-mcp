@@ -1,12 +1,14 @@
 """Project management tools for Dependency Track."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from pydantic import Field
 
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
+from dependency_track_mcp.models import Classifier
 from dependency_track_mcp.scopes import Scopes
 
 
@@ -43,7 +45,12 @@ def register_project_tools(mcp: FastMCP) -> None:
             if active is not None:
                 params["active"] = str(active).lower()
 
-            data, headers = await client.get_with_headers("/project", params=params)
+            # Only the concise resource supports tag and active together, including false.
+            endpoint = "/project"
+            if tag or active is not None:
+                endpoint = "/project/concise"
+                params["includeMetrics"] = "true"
+            data, headers = await client.get_with_headers(endpoint, params=params)
             total_count = headers.get("X-Total-Count", len(data))
 
             return {
@@ -104,14 +111,7 @@ def register_project_tools(mcp: FastMCP) -> None:
         name: Annotated[str, Field(description="Project name")],
         version: Annotated[str | None, Field(description="Project version")] = None,
         description: Annotated[str | None, Field(description="Project description")] = None,
-        classifier: Annotated[
-            str | None,
-            Field(
-                description="Project classifier: APPLICATION, "
-                "FRAMEWORK, LIBRARY, CONTAINER, "
-                "OPERATING_SYSTEM, DEVICE, FIRMWARE, FILE"
-            ),
-        ] = None,
+        classifier: Classifier | None = None,
         tags: Annotated[list[str] | None, Field(description="List of tags to assign")] = None,
         parent_uuid: Annotated[
             str | None, Field(description="Parent project UUID for hierarchy")
@@ -242,14 +242,7 @@ def register_project_tools(mcp: FastMCP) -> None:
     )
     async def get_project_children_by_classifier(
         uuid: Annotated[str, Field(description="Parent project UUID")],
-        classifier: Annotated[
-            str,
-            Field(
-                description="Project classifier: APPLICATION, "
-                "FRAMEWORK, LIBRARY, CONTAINER, "
-                "OPERATING_SYSTEM, DEVICE, FIRMWARE, FILE"
-            ),
-        ],
+        classifier: Classifier,
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
     ) -> dict:
@@ -290,7 +283,7 @@ def register_project_tools(mcp: FastMCP) -> None:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
             data, headers = await client.get_with_headers(
-                f"/project/{uuid}/children/tag/{tag}", params=params
+                f"/project/{uuid}/children/tag/{quote(tag, safe='')}", params=params
             )
             total_count = headers.get("X-Total-Count", len(data))
 
@@ -308,14 +301,7 @@ def register_project_tools(mcp: FastMCP) -> None:
         tags=[Scopes.READ_PROJECTS],
     )
     async def list_projects_by_classifier(
-        classifier: Annotated[
-            str,
-            Field(
-                description="Project classifier: APPLICATION, "
-                "FRAMEWORK, LIBRARY, CONTAINER, "
-                "OPERATING_SYSTEM, DEVICE, FIRMWARE, FILE"
-            ),
-        ],
+        classifier: Classifier,
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
     ) -> dict:
@@ -354,7 +340,9 @@ def register_project_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
-            data, headers = await client.get_with_headers(f"/project/tag/{tag}", params=params)
+            data, headers = await client.get_with_headers(
+                f"/project/tag/{quote(tag, safe='')}", params=params
+            )
             total_count = headers.get("X-Total-Count", len(data))
 
             return {
@@ -376,11 +364,11 @@ def register_project_tools(mcp: FastMCP) -> None:
         """
         Get the latest version of a project by its name.
 
-        Returns the most recent version of the project based on version ordering.
+        Returns the project version explicitly marked as latest.
         """
         try:
             client = get_client()
-            data = await client.get(f"/project/latest/{name}")
+            data = await client.get(f"/project/latest/{quote(name, safe='')}")
             return {"project": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -391,7 +379,7 @@ def register_project_tools(mcp: FastMCP) -> None:
     )
     async def clone_project(
         uuid: Annotated[str, Field(description="Project UUID to clone")],
-        version: Annotated[str, Field(description="Version for the cloned project")],
+        version: Annotated[str, Field(min_length=1, description="Version for the cloned project")],
         include_tags: Annotated[bool, Field(description="Include tags in the clone")] = True,
         include_properties: Annotated[
             bool, Field(description="Include properties in the clone")
@@ -409,6 +397,9 @@ def register_project_tools(mcp: FastMCP) -> None:
         include_policy_violations: Annotated[
             bool, Field(description="Include policy violations in the clone")
         ] = False,
+        version_is_latest: Annotated[
+            bool, Field(description="Mark the clone as the latest project version")
+        ] = False,
     ) -> dict:
         """
         Clone an existing project with a new version.
@@ -418,19 +409,24 @@ def register_project_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            payload = {
-                "project": uuid,
-                "version": version,
-                "includeTags": include_tags,
-                "includeProperties": include_properties,
-                "includeComponents": include_components,
-                "includeServices": include_services,
-                "includeAuditHistory": include_audit_history,
-                "includeACL": include_acl,
-                "includePolicyViolations": include_policy_violations,
+            # Match the v1 clone options, including the implied history flags.
+            options = {
+                "TAGS": include_tags,
+                "PROPERTIES": include_properties,
+                "COMPONENTS": include_components,
+                "SERVICES": include_services,
+                "FINDINGS": include_audit_history,
+                "FINDINGS_AUDIT_HISTORY": include_audit_history,
+                "ACL": include_acl,
+                "POLICY_VIOLATIONS": include_policy_violations,
+                "POLICY_VIOLATIONS_AUDIT_HISTORY": include_policy_violations,
             }
-
-            data = await client.put("/project/clone", data=payload)
+            payload = {
+                "version": version,
+                "version_is_latest": version_is_latest,
+                "includes": [key for key, enabled in options.items() if enabled],
+            }
+            data = await client.post_v2(f"/projects/{uuid}/clone", data=payload)
             return {"project": data, "message": "Project cloned successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -440,7 +436,10 @@ def register_project_tools(mcp: FastMCP) -> None:
         tags=[Scopes.WRITE_PROJECTS],
     )
     async def batch_delete_projects(
-        uuids: Annotated[list[str], Field(description="List of project UUIDs to delete")],
+        uuids: Annotated[
+            list[str],
+            Field(min_length=1, max_length=1000, description="List of project UUIDs to delete"),
+        ],
     ) -> dict:
         """
         Delete multiple projects at once.
@@ -464,7 +463,7 @@ def register_project_tools(mcp: FastMCP) -> None:
         version: Annotated[str | None, Field(description="New project version")] = None,
         description: Annotated[str | None, Field(description="New description")] = None,
         active: Annotated[bool | None, Field(description="Set active status")] = None,
-        classifier: Annotated[str | None, Field(description="New classifier")] = None,
+        classifier: Classifier | None = None,
         tags: Annotated[list[str] | None, Field(description="New list of tags")] = None,
     ) -> dict:
         """

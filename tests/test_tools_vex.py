@@ -107,7 +107,7 @@ class TestUploadVexPostTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value={"token": "processing-token"})
+            mock_client.post_multipart = AsyncMock(return_value={"token": "processing-token"})
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "upload_vex_post")
@@ -117,25 +117,24 @@ class TestUploadVexPostTool:
             assert "token" in result
             assert result["token"] == "processing-token"
             assert "message" in result
-            mock_client.post.assert_called_once()
+            mock_client.post_multipart.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_upload_vex_post_encoding(self, register_tools):
-        """Test upload_vex_post base64 encodes the VEX content."""
+        """Test upload_vex_post sends raw VEX content."""
         vex_content = '<?xml version="1.0"?><bom></bom>'
-        expected_encoding = base64.b64encode(vex_content.encode("utf-8")).decode("utf-8")
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value={"token": "token-456"})
+            mock_client.post_multipart = AsyncMock(return_value={"token": "token-456"})
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "upload_vex_post")
             assert tool is not None
             await tool.fn(project_uuid="proj-uuid", vex=vex_content)
 
-            call_args = mock_client.post.call_args
-            assert call_args[1]["data"]["vex"] == expected_encoding
+            call_args = mock_client.post_multipart.call_args
+            assert call_args.kwargs["files"]["vex"][1] == vex_content.encode()
             assert call_args[1]["data"]["project"] == "proj-uuid"
 
     @pytest.mark.asyncio
@@ -147,7 +146,7 @@ class TestUploadVexPostTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Project not found")
             error.details = {"status": 404}
-            mock_client.post = AsyncMock(side_effect=error)
+            mock_client.post_multipart = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "upload_vex_post")
@@ -177,7 +176,9 @@ class TestExportProjectVexTool:
 
             assert "vex" in result
             assert result["vex"] == vex_content
-            mock_client.get.assert_called_once_with("/vex/cyclonedx/project/proj-uuid")
+            mock_client.get.assert_called_once_with(
+                "/vex/cyclonedx/project/proj-uuid", accept="application/vnd.cyclonedx+json"
+            )
 
     @pytest.mark.asyncio
     async def test_export_project_vex_error(self, register_tools):

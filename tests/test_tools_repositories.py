@@ -9,6 +9,21 @@ from dependency_track_mcp.exceptions import DependencyTrackError
 from tests.utils import find_tool
 
 
+def current_repository():
+    return (
+        [
+            {
+                "uuid": "repo-1",
+                "url": "https://example.org",
+                "enabled": False,
+                "authenticationRequired": True,
+                "password": "old-secret",
+            }
+        ],
+        {},
+    )
+
+
 @pytest.fixture
 def register_tools():
     """Fixture that registers all tools."""
@@ -182,12 +197,12 @@ class TestCreateRepositoryTool:
                 identifier="custom-maven",
                 url="https://my-registry.com",
                 username="user",
-                password="pass",
+                password_secret_name="registry-secret",
             )
 
             call_args = mock_client.put.call_args
             assert call_args[1]["data"]["username"] == "user"
-            assert call_args[1]["data"]["password"] == "pass"
+            assert call_args[1]["data"]["password"] == "registry-secret"
 
     @pytest.mark.asyncio
     async def test_create_repository_with_all_options(self, register_tools):
@@ -203,18 +218,18 @@ class TestCreateRepositoryTool:
                 repo_type="PYPI",
                 identifier="custom-pypi",
                 url="https://my-pypi.com",
-                resolution_order=1,
                 enabled=True,
                 internal=True,
                 username="user",
-                password="pass",
+                password_secret_name="registry-secret",
             )
 
             call_args = mock_client.put.call_args
             payload = call_args[1]["data"]
             assert payload["enabled"] is True
             assert payload["internal"] is True
-            assert payload["resolutionOrder"] == 1
+            assert payload["authenticationRequired"] is True
+            assert "resolutionOrder" not in payload
 
     @pytest.mark.asyncio
     async def test_create_repository_error(self, register_tools):
@@ -245,6 +260,7 @@ class TestUpdateRepositoryTool:
         """Test updating a repository."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value={"uuid": "repo-1"})
             mock_get_instance.return_value = mock_client
 
@@ -263,6 +279,7 @@ class TestUpdateRepositoryTool:
         """Test update_repository with partial updates."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(return_value={"uuid": "repo-1"})
             mock_get_instance.return_value = mock_client
 
@@ -274,6 +291,9 @@ class TestUpdateRepositoryTool:
             assert call_args[1]["data"]["uuid"] == "repo-1"
             assert call_args[1]["data"]["url"] == "https://new-url.com"
             assert "identifier" not in call_args[1]["data"]
+            assert call_args[1]["data"]["password"] == "old-secret"
+            assert call_args[1]["data"]["authenticationRequired"] is True
+            assert call_args[1]["data"]["enabled"] is False
 
     @pytest.mark.asyncio
     async def test_update_repository_error(self, register_tools):
@@ -282,6 +302,7 @@ class TestUpdateRepositoryTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Repository not found")
             error.details = {"status": 404}
+            mock_client.get_with_headers.return_value = current_repository()
             mock_client.post = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
@@ -365,3 +386,26 @@ class TestResolveLatestVersionTool:
             result = await tool.fn(purl="pkg:npm/unknown")
 
             assert "error" in result
+
+
+async def test_update_repository_finds_next_page_and_disables_auth(register_tools):
+    client = AsyncMock()
+    client.get_with_headers.side_effect = [
+        ([{"uuid": f"other-{i}"} for i in range(100)], {"X-Total-Count": "101"}),
+        current_repository(),
+    ]
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        tool = find_tool(register_tools, "update_repository")
+        await tool.fn(uuid="repo-1", authentication_required=False)
+        client.get_with_headers.assert_awaited_with(
+            "/repository", params={"pageNumber": 2, "pageSize": 100}
+        )
+        client.post.assert_awaited_once_with(
+            "/repository",
+            data={
+                "uuid": "repo-1",
+                "url": "https://example.org",
+                "enabled": False,
+                "authenticationRequired": False,
+            },
+        )

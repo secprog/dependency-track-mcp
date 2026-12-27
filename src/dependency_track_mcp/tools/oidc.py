@@ -23,7 +23,7 @@ def register_oidc_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get("/oidc/available")
+            data = await client.get("/oidc/available", accept="text/plain")
             return {"available": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -44,6 +44,9 @@ def register_oidc_tools(mcp: FastMCP) -> None:
             params = {"pageNumber": page, "pageSize": page_size}
             data, headers = await client.get_with_headers("/oidc/group", params=params)
             total_count = headers.get("X-Total-Count", len(data))
+            if "X-Total-Count" not in headers:
+                # The v5 endpoint returns the entire collection without pagination.
+                data = data[(page - 1) * page_size : page * page_size]
 
             return {
                 "groups": data,

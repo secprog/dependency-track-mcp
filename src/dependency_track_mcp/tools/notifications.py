@@ -1,6 +1,6 @@
 """Notification management tools for Dependency Track."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -8,6 +8,34 @@ from pydantic import Field
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.scopes import Scopes
+from dependency_track_mcp.tools._admin import editable_fields
+
+ScheduledGroup = Literal["NEW_VULNERABILITIES_SUMMARY", "NEW_POLICY_VIOLATIONS_SUMMARY"]
+NotificationGroup = Literal[
+    ScheduledGroup,
+    "CONFIGURATION",
+    "DATASOURCE_MIRRORING",
+    "REPOSITORY",
+    "INTEGRATION",
+    "FILE_SYSTEM",
+    "ANALYZER",
+    "NEW_VULNERABILITY",
+    "NEW_VULNERABLE_DEPENDENCY",
+    "VULNERABILITY_RETRACTED",
+    "PROJECT_AUDIT_CHANGE",
+    "BOM_CONSUMED",
+    "BOM_PROCESSED",
+    "BOM_PROCESSING_FAILED",
+    "BOM_VALIDATION_FAILED",
+    "VEX_CONSUMED",
+    "VEX_PROCESSED",
+    "POLICY_VIOLATION",
+    "PROJECT_CREATED",
+    "USER_CREATED",
+    "USER_DELETED",
+]
+
+PUBLISHER_EXTENSIONS = "/extension-points/notification.publisher/extensions"
 
 
 def register_notification_tools(mcp: FastMCP) -> None:
@@ -31,6 +59,9 @@ def register_notification_tools(mcp: FastMCP) -> None:
             params = {"pageNumber": page, "pageSize": page_size}
             data, headers = await client.get_with_headers("/notification/publisher", params=params)
             total_count = headers.get("X-Total-Count", len(data))
+            if "X-Total-Count" not in headers:
+                # The v5 endpoint returns the entire collection without pagination.
+                data = data[(page - 1) * page_size : page * page_size]
 
             return {
                 "publishers": data,
@@ -47,18 +78,10 @@ def register_notification_tools(mcp: FastMCP) -> None:
     )
     async def create_notification_publisher(
         name: Annotated[str, Field(description="Publisher name")],
-        publisher_class: Annotated[
-            str,
-            Field(
-                description="Publisher class: SLACK, MS_TEAMS, "
-                "MATTERMOST, EMAIL, CONSOLE, WEBHOOK, JIRA"
-            ),
-        ],
-        template: Annotated[str, Field(description="Notification template content")],
-        template_mime_type: Annotated[
-            str, Field(description="Template MIME type (e.g., application/json)")
-        ] = "application/json",
-        default_publisher: Annotated[bool, Field(description="Set as default publisher")] = False,
+        extension_name: Annotated[str, Field(description="Publisher extension name, e.g. email")],
+        template: Annotated[str | None, Field(description="Notification template")] = None,
+        template_mime_type: Annotated[str | None, Field(description="Template MIME type")] = None,
+        description: str | None = None,
     ) -> dict:
         """
         Create a new notification publisher.
@@ -67,10 +90,10 @@ def register_notification_tools(mcp: FastMCP) -> None:
             client = get_client()
             payload = {
                 "name": name,
-                "publisherClass": publisher_class,
+                "extensionName": extension_name,
                 "template": template,
                 "templateMimeType": template_mime_type,
-                "defaultPublisher": default_publisher,
+                "description": description,
             }
 
             data = await client.put("/notification/publisher", data=payload)
@@ -87,14 +110,21 @@ def register_notification_tools(mcp: FastMCP) -> None:
         name: Annotated[str | None, Field(description="New name")] = None,
         template: Annotated[str | None, Field(description="New template")] = None,
         template_mime_type: Annotated[str | None, Field(description="New MIME type")] = None,
-        default_publisher: Annotated[bool | None, Field(description="Set as default")] = None,
+        extension_name: str | None = None,
+        description: str | None = None,
     ) -> dict:
         """
         Update a notification publisher.
         """
         try:
             client = get_client()
-            payload = {"uuid": uuid}
+            payload = await editable_fields(
+                client,
+                "/notification/publisher",
+                "uuid",
+                uuid,
+                ("name", "extensionName", "template", "templateMimeType", "description"),
+            )
 
             if name is not None:
                 payload["name"] = name
@@ -102,8 +132,10 @@ def register_notification_tools(mcp: FastMCP) -> None:
                 payload["template"] = template
             if template_mime_type is not None:
                 payload["templateMimeType"] = template_mime_type
-            if default_publisher is not None:
-                payload["defaultPublisher"] = default_publisher
+            if extension_name is not None:
+                payload["extensionName"] = extension_name
+            if description is not None:
+                payload["description"] = description
 
             data = await client.post("/notification/publisher", data=payload)
             return {"publisher": data, "message": "Publisher updated successfully"}
@@ -128,56 +160,55 @@ def register_notification_tools(mcp: FastMCP) -> None:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Restore default notification publisher templates",
-        tags=[Scopes.WRITE_NOTIFICATION_PUBLISHERS],
+        description="List available notification publisher extensions",
+        tags=[Scopes.READ_NOTIFICATIONS],
     )
-    async def restore_default_templates() -> dict:
-        """
-        Restore the default notification publisher templates.
-
-        This resets all publisher templates to their original defaults.
-        """
+    async def list_notification_publisher_extensions() -> dict:
         try:
-            client = get_client()
-            await client.post("/notification/publisher/restoreDefaultTemplates")
-            return {"message": "Default templates restored successfully"}
+            return await get_client().get_v2(PUBLISHER_EXTENSIONS)
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Test SMTP notification",
+        description="Get the publisher's rule configuration schema, if any",
+        tags=[Scopes.READ_NOTIFICATIONS],
+    )
+    async def get_notification_publisher_config_schema(publisher_uuid: str) -> dict:
+        try:
+            schema = await get_client().get(
+                f"/notification/publisher/{publisher_uuid}/configSchema"
+            )
+            return {"schema": schema}
+        except DependencyTrackError as e:
+            return {"error": str(e), "details": e.details}
+
+    @mcp.tool(
+        description="Test the configured SMTP connection without sending a message",
         tags=[Scopes.TEST_NOTIFICATIONS],
     )
-    async def test_smtp_notification(
-        destination: Annotated[str, Field(description="Email address to send test to")],
-    ) -> dict:
-        """
-        Send a test SMTP notification to verify email configuration.
-        """
+    async def test_smtp_notification() -> dict:
         try:
             client = get_client()
-            await client.post(
-                "/notification/publisher/test/smtp",
-                data={"destination": destination},
-            )
-            return {"message": f"Test notification sent to {destination}"}
+            path = f"{PUBLISHER_EXTENSIONS}/email"
+            settings = await client.get_v2(f"{path}/config")
+            result = await client.post_v2(f"{path}/test", data={"config": settings["config"]})
+            checks = result["checks"]
+            if any(check["status"] == "FAILED" for check in checks):
+                return {"checks": checks, "error": "SMTP connection test failed"}
+            return {"checks": checks}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Test a notification publisher",
+        description="Test a notification rule using its configured publisher",
         tags=[Scopes.TEST_NOTIFICATIONS],
     )
     async def test_notification_publisher(
-        publisher_uuid: Annotated[str, Field(description="Publisher UUID to test")],
+        rule_uuid: Annotated[str, Field(description="Notification rule UUID to test")],
     ) -> dict:
-        """
-        Send a test notification using a specific publisher.
-        """
         try:
-            client = get_client()
-            await client.post(f"/notification/publisher/test/{publisher_uuid}")
-            return {"message": "Test notification dispatched successfully"}
+            await get_client().post_form(f"/notification/publisher/test/{rule_uuid}", data={})
+            return {"message": "Test notification request accepted"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
@@ -223,7 +254,6 @@ def register_notification_tools(mcp: FastMCP) -> None:
         notification_level: Annotated[
             str, Field(description="Notification level: INFORMATIONAL, WARNING, ERROR")
         ] = "INFORMATIONAL",
-        enabled: Annotated[bool, Field(description="Enable the rule")] = True,
     ) -> dict:
         """
         Create a new notification rule.
@@ -234,8 +264,7 @@ def register_notification_tools(mcp: FastMCP) -> None:
                 "name": name,
                 "publisher": {"uuid": publisher_uuid},
                 "scope": scope,
-                "notificationLevel": notification_level,
-                "enabled": enabled,
+                "level": notification_level,
             }
 
             data = await client.put("/notification/rule", data=payload)
@@ -251,6 +280,13 @@ def register_notification_tools(mcp: FastMCP) -> None:
         name: Annotated[str, Field(description="Rule name")],
         publisher_uuid: Annotated[str, Field(description="Publisher UUID")],
         cron_config: Annotated[str, Field(description="Cron expression for schedule")],
+        notify_on: Annotated[
+            list[ScheduledGroup],
+            Field(
+                description="Scheduled notification groups, e.g. NEW_VULNERABILITIES_SUMMARY",
+                min_length=1,
+            ),
+        ],
         publish_only_with_updates: Annotated[
             bool, Field(description="Only publish when there are updates")
         ] = True,
@@ -267,12 +303,31 @@ def register_notification_tools(mcp: FastMCP) -> None:
                 "name": name,
                 "publisher": {"uuid": publisher_uuid},
                 "scope": "PORTFOLIO",
-                "cronConfig": cron_config,
-                "publishOnlyWithUpdates": publish_only_with_updates,
-                "enabled": enabled,
+                "level": "INFORMATIONAL",
             }
 
-            data = await client.put("/notification/rule/scheduled", data=payload)
+            # v5 creates scheduled rules disabled. Set the schedule in a separate update.
+            created = await client.put("/notification/rule/scheduled", data=payload)
+            update = {
+                "uuid": created["uuid"],
+                "name": name,
+                "scope": "PORTFOLIO",
+                "level": "INFORMATIONAL",
+                "enabled": enabled,
+                "notifyOn": notify_on,
+                "scheduleCron": cron_config,
+                "scheduleSkipUnchanged": publish_only_with_updates,
+            }
+            if "publisherConfig" in created:
+                update["publisherConfig"] = created["publisherConfig"]
+            try:
+                data = await client.post("/notification/rule", data=update)
+            except DependencyTrackError as e:
+                return {
+                    "error": f"Rule created but schedule update failed: {e}",
+                    "rule_uuid": created["uuid"],
+                    "details": e.details,
+                }
             return {"rule": data, "message": "Scheduled rule created successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -288,18 +343,67 @@ def register_notification_tools(mcp: FastMCP) -> None:
             str | None, Field(description="New notification level")
         ] = None,
         enabled: Annotated[bool | None, Field(description="Enable/disable")] = None,
+        notify_on: Annotated[
+            list[NotificationGroup] | None, Field(description="Notification groups")
+        ] = None,
+        publisher_config: Annotated[
+            str | None,
+            Field(
+                description="Publisher config as JSON. Use managed secret names for secret fields."
+            ),
+        ] = None,
+        filter_expression: Annotated[
+            str | None,
+            Field(max_length=2048, description="CEL filter for the notification payload"),
+        ] = None,
+        schedule_cron: str | None = None,
+        schedule_skip_unchanged: bool | None = None,
     ) -> dict:
         """
         Update a notification rule.
         """
         try:
             client = get_client()
-            payload = {"uuid": uuid}
+            payload = await editable_fields(
+                client,
+                "/notification/rule",
+                "uuid",
+                uuid,
+                (
+                    "name",
+                    "scope",
+                    "notificationLevel",
+                    "level",
+                    "enabled",
+                    "notifyChildren",
+                    "logSuccessfulPublish",
+                    "notifyOn",
+                    "publisherConfig",
+                    "filterExpression",
+                    "tags",
+                    "scheduleCron",
+                    "scheduleSkipUnchanged",
+                ),
+            )
+            if "notificationLevel" in payload:
+                payload["level"] = payload.pop("notificationLevel")
+            if not payload.get("notifyOn"):
+                payload["notifyOn"] = []
+            if notify_on is not None:
+                payload["notifyOn"] = notify_on
+            if publisher_config is not None:
+                payload["publisherConfig"] = publisher_config
+            if filter_expression is not None:
+                payload["filterExpression"] = filter_expression
+            if schedule_cron is not None:
+                payload["scheduleCron"] = schedule_cron
+            if schedule_skip_unchanged is not None:
+                payload["scheduleSkipUnchanged"] = schedule_skip_unchanged
 
             if name is not None:
                 payload["name"] = name
             if notification_level is not None:
-                payload["notificationLevel"] = notification_level
+                payload["level"] = notification_level
             if enabled is not None:
                 payload["enabled"] = enabled
 
@@ -320,7 +424,7 @@ def register_notification_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete("/notification/rule", params={"uuid": uuid})
+            await client.delete("/notification/rule", data={"uuid": uuid})
             return {"message": f"Rule {uuid} deleted successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

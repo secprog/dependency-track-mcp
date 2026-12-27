@@ -49,6 +49,9 @@ class TestNotificationPublisherOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "webhook"}], {}
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -71,6 +74,9 @@ class TestNotificationPublisherOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "webhook"}], {}
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -84,26 +90,29 @@ class TestNotificationPublisherOptionalFields:
             assert posted_data["templateMimeType"] == "application/json"
 
     @pytest.mark.asyncio
-    async def test_update_notification_publisher_with_default(self, notification_tools):
-        """Test updating publisher with default_publisher field."""
+    async def test_update_notification_publisher_with_extension(self, notification_tools):
+        """Test updating publisher with extension_name field."""
         updated_data = {
             "uuid": "pub-1",
-            "defaultPublisher": True,
+            "extensionName": "email",
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "webhook"}], {}
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(notification_tools, "update_notification_publisher")
             assert tool is not None
-            result = await tool.fn(uuid="pub-1", default_publisher=True)
+            result = await tool.fn(uuid="pub-1", extension_name="email")
 
             assert "publisher" in result
             call_args = mock_client.post.call_args
             posted_data = call_args[1]["data"]
-            assert posted_data["defaultPublisher"] is True
+            assert posted_data["extensionName"] == "email"
 
     @pytest.mark.asyncio
     async def test_update_notification_publisher_all_optional(self, notification_tools):
@@ -113,11 +122,14 @@ class TestNotificationPublisherOptionalFields:
             "name": "New Name",
             "template": "template-content",
             "templateMimeType": "text/plain",
-            "defaultPublisher": False,
+            "extensionName": "webhook",
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "webhook"}], {}
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -128,7 +140,7 @@ class TestNotificationPublisherOptionalFields:
                 name="New Name",
                 template="template-content",
                 template_mime_type="text/plain",
-                default_publisher=False,
+                extension_name="webhook",
             )
 
             assert "publisher" in result
@@ -137,7 +149,7 @@ class TestNotificationPublisherOptionalFields:
             assert posted_data["name"] == "New Name"
             assert posted_data["template"] == "template-content"
             assert posted_data["templateMimeType"] == "text/plain"
-            assert posted_data["defaultPublisher"] is False
+            assert posted_data["extensionName"] == "webhook"
 
 
 class TestNotificationRuleOptionalFields:
@@ -148,22 +160,26 @@ class TestNotificationRuleOptionalFields:
         """Test updating rule with notification_level field."""
         updated_data = {
             "uuid": "rule-1",
-            "notificationLevel": "HIGH",
+            "notificationLevel": "ERROR",
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "rule-1", "name": "Demo", "scope": "SYSTEM", "level": "ERROR"}],
+                {},
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(notification_tools, "update_notification_rule")
             assert tool is not None
-            result = await tool.fn(uuid="rule-1", notification_level="HIGH")
+            result = await tool.fn(uuid="rule-1", notification_level="ERROR")
 
             assert "rule" in result
             call_args = mock_client.post.call_args
             posted_data = call_args[1]["data"]
-            assert posted_data["notificationLevel"] == "HIGH"
+            assert posted_data["level"] == "ERROR"
 
     @pytest.mark.asyncio
     async def test_update_notification_rule_with_enabled(self, notification_tools):
@@ -175,6 +191,10 @@ class TestNotificationRuleOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "rule-1", "name": "Demo", "scope": "SYSTEM", "level": "ERROR"}],
+                {},
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -193,12 +213,16 @@ class TestNotificationRuleOptionalFields:
         updated_data = {
             "uuid": "rule-1",
             "name": "New Rule",
-            "notificationLevel": "MEDIUM",
+            "notificationLevel": "WARNING",
             "enabled": True,
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "rule-1", "name": "Demo", "scope": "SYSTEM", "level": "ERROR"}],
+                {},
+            )
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -207,7 +231,7 @@ class TestNotificationRuleOptionalFields:
             result = await tool.fn(
                 uuid="rule-1",
                 name="New Rule",
-                notification_level="MEDIUM",
+                notification_level="WARNING",
                 enabled=True,
             )
 
@@ -215,7 +239,7 @@ class TestNotificationRuleOptionalFields:
             call_args = mock_client.post.call_args
             posted_data = call_args[1]["data"]
             assert posted_data["name"] == "New Rule"
-            assert posted_data["notificationLevel"] == "MEDIUM"
+            assert posted_data["level"] == "WARNING"
             assert posted_data["enabled"] is True
 
 
@@ -300,7 +324,9 @@ class TestPolicyOptionalFields:
 
             tool = find_tool(policy_tools, "update_policy_condition")
             assert tool is not None
-            result = await tool.fn(uuid="cond-1", subject="new-subject")
+            result = await tool.fn(
+                uuid="cond-1", subject="new-subject", operator="IS", value="HIGH"
+            )
 
             assert "condition" in result
             call_args = mock_client.post.call_args
@@ -322,7 +348,9 @@ class TestPolicyOptionalFields:
 
             tool = find_tool(policy_tools, "update_policy_condition")
             assert tool is not None
-            result = await tool.fn(uuid="cond-1", operator="MATCHES")
+            result = await tool.fn(
+                uuid="cond-1", subject="LICENSE", operator="MATCHES", value="MIT"
+            )
 
             assert "condition" in result
             call_args = mock_client.post.call_args
@@ -344,7 +372,9 @@ class TestPolicyOptionalFields:
 
             tool = find_tool(policy_tools, "update_policy_condition")
             assert tool is not None
-            result = await tool.fn(uuid="cond-1", value="new-value")
+            result = await tool.fn(
+                uuid="cond-1", subject="LICENSE", operator="IS", value="new-value"
+            )
 
             assert "condition" in result
             call_args = mock_client.post.call_args

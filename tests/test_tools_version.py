@@ -25,13 +25,13 @@ class TestGetVersionTool:
         """Test getting version information."""
         mock_data = {
             "application": "Dependency-Track",
-            "version": "4.10.0",
+            "version": "5.2.1",
             "timestamp": "2024-01-01T00:00:00Z",
         }
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_data)
+            mock_client.get_version = AsyncMock(return_value=mock_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_version")
@@ -40,7 +40,7 @@ class TestGetVersionTool:
 
             assert "version" in result
             assert result["version"]["application"] == "Dependency-Track"
-            mock_client.get.assert_called_once_with("/../version")
+            mock_client.get_version.assert_called_once_with()
 
     @pytest.mark.asyncio
     async def test_get_version_dependency_track_error(self, register_tools):
@@ -49,7 +49,7 @@ class TestGetVersionTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Connection failed")
             error.details = {"status_code": 500, "response": "Internal server error"}
-            mock_client.get = AsyncMock(side_effect=error)
+            mock_client.get_version = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_version")
@@ -66,7 +66,7 @@ class TestGetVersionTool:
         """Test get_version generic exception handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=ValueError("Unexpected error"))
+            mock_client.get_version = AsyncMock(side_effect=ValueError("Unexpected error"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "get_version")

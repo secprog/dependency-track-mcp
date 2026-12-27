@@ -37,7 +37,7 @@ class TestListLdapGroupsTool:
 
             tool = find_tool(register_tools, "list_ldap_groups")
             assert tool is not None
-            result = await tool.fn()
+            result = await tool.fn(group_filter="dev")
 
             assert "groups" in result
             assert result["groups"] == mock_groups
@@ -55,13 +55,14 @@ class TestListLdapGroupsTool:
 
             tool = find_tool(register_tools, "list_ldap_groups")
             assert tool is not None
-            result = await tool.fn(page=2, page_size=25)
+            result = await tool.fn(group_filter="dev", page=2, page_size=25)
 
             assert result["page"] == 2
             assert result["page_size"] == 25
             call_args = mock_client.get_with_headers.call_args
             assert call_args[1]["params"]["pageNumber"] == 2
             assert call_args[1]["params"]["pageSize"] == 25
+            assert call_args[1]["params"]["filter"] == "dev"
 
     @pytest.mark.asyncio
     async def test_list_ldap_groups_error(self, register_tools):
@@ -75,7 +76,7 @@ class TestListLdapGroupsTool:
 
             tool = find_tool(register_tools, "list_ldap_groups")
             assert tool is not None
-            result = await tool.fn()
+            result = await tool.fn(group_filter="dev")
 
             assert "error" in result
             assert "LDAP not configured" in str(result["error"])

@@ -348,21 +348,21 @@ class TestGenerateVulnIdTool:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_data)
+            mock_client.get_text = AsyncMock(return_value=mock_data)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "generate_vuln_id")
             assert tool is not None
             result = await tool.fn()
 
-            assert "vuln_id" in result
+            assert result["vuln_id"] == mock_data
 
     @pytest.mark.asyncio
     async def test_generate_vuln_id_error(self, register_tools):
         """Test generate_vuln_id error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.get = AsyncMock(side_effect=DependencyTrackError("Generation failed"))
+            mock_client.get_text = AsyncMock(side_effect=DependencyTrackError("Generation failed"))
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "generate_vuln_id")
@@ -498,3 +498,49 @@ class TestUnassignVulnerabilityByUuidTool:
             result = await tool.fn(component_uuid="comp-1", vulnerability_uuid="vuln-1")
 
             assert "error" in result
+
+
+async def test_v5_kev_assertions(register_tools, mock_client):
+    from httpx import Response
+
+    items = [{"asserter": "cisa", "vuln_id": "CVE-2021-44228"}]
+    mock_client._client.request.return_value = Response(
+        200, json={"items": items, "total": {"count": 1, "type": "EXACT"}}
+    )
+    with patch.object(DependencyTrackClient, "get_instance", return_value=mock_client):
+        tool = find_tool(register_tools, "get_vulnerability_kev_assertions")
+        result = await tool.fn(source="NVD", vuln_id="CVE-2021-44228")
+    assert result["items"] == items
+    mock_client._client.request.assert_awaited_once_with(
+        "GET",
+        "v2/vulns/NVD/CVE-2021-44228/kev-assertions",
+        params=None,
+        headers={"X-Api-Key": "test-api-key"},
+    )
+
+
+async def test_v5_affected_project_summaries(register_tools):
+    data = [{"uuid": "p1", "affectedComponentUuids": ["c1"], "dependencyGraphAvailable": True}]
+    client = AsyncMock()
+    client.get_with_headers.return_value = data, {"X-Total-Count": "101"}
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        tool = find_tool(register_tools, "get_affected_projects")
+        result = await tool.fn(source="NVD", vuln_id="CVE-2021-44228", page=2)
+    assert result["projects"] == data
+    assert result["total"] == 101
+    client.get_with_headers.assert_awaited_once_with(
+        "/vulnerability/source/NVD/vuln/CVE-2021-44228/projects",
+        params={"pageNumber": 2, "pageSize": 100},
+    )
+
+
+async def test_v5_unpaged_project_vulnerabilities(register_tools):
+    rows = [{"vulnId": str(i)} for i in range(5)]
+    client = AsyncMock()
+    client.get_with_headers.return_value = rows, {"X-Total-Count": "5"}
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        result = await find_tool(register_tools, "list_project_vulnerabilities").fn(
+            project_uuid="p1", page=2, page_size=2
+        )
+    assert result["total"] == 5
+    assert result["vulnerabilities"] == rows[2:4]

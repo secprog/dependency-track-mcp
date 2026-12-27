@@ -101,6 +101,9 @@ def register_config_property_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             data = await client.post("/configProperty/aggregate", data=properties)
+            errors = [item for item in data if isinstance(item, str)]
+            if errors:
+                return {"properties": data, "errors": errors, "error": "Some updates failed"}
             return {"properties": data, "message": "Config properties updated successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

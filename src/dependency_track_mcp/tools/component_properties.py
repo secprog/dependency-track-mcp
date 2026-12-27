@@ -7,6 +7,7 @@ from pydantic import Field
 
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
+from dependency_track_mcp.models import PropertyType
 from dependency_track_mcp.scopes import Scopes
 
 
@@ -42,13 +43,7 @@ def register_component_property_tools(mcp: FastMCP) -> None:
         group_name: Annotated[str, Field(description="Property group name")],
         property_name: Annotated[str, Field(description="Property name")],
         property_value: Annotated[str, Field(description="Property value")],
-        property_type: Annotated[
-            str,
-            Field(
-                description="Property type: STRING, INTEGER, "
-                "BOOLEAN, NUMBER, URL, UUID, ENCRYPTEDSTRING"
-            ),
-        ] = "STRING",
+        property_type: PropertyType = "STRING",
         description: Annotated[str | None, Field(description="Property description")] = None,
     ) -> dict:
         """

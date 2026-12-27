@@ -10,12 +10,17 @@ from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.models import AnalysisJustification, AnalysisResponse, AnalysisState
 from dependency_track_mcp.scopes import Scopes
 
+KevFilter = Annotated[
+    bool | None,
+    Field(description="True for KEVs only, False to exclude known exploited vulnerabilities"),
+]
+
 
 def register_finding_tools(mcp: FastMCP) -> None:
     """Register finding and analysis tools."""
 
     @mcp.tool(
-        description="List all security findings for a project",
+        description="List a page of security findings for a project",
         tags=[Scopes.READ_VULNERABILITIES],
     )
     async def list_project_findings(
@@ -23,9 +28,10 @@ def register_finding_tools(mcp: FastMCP) -> None:
         suppressed: Annotated[bool, Field(description="Include suppressed findings")] = False,
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
+        is_kev: KevFilter = None,
     ) -> dict:
         """
-        List all security findings for a project.
+        List a page of security findings for a project.
 
         A finding is the combination of a component and a vulnerability.
         Returns findings with component details, vulnerability info,
@@ -38,6 +44,8 @@ def register_finding_tools(mcp: FastMCP) -> None:
                 "pageSize": page_size,
                 "suppressed": str(suppressed).lower(),
             }
+            if is_kev is not None:
+                params["isKev"] = str(is_kev).lower()
             data, headers = await client.get_with_headers(
                 f"/finding/project/{project_uuid}", params=params
             )
@@ -84,9 +92,11 @@ def register_finding_tools(mcp: FastMCP) -> None:
         tags=[Scopes.WRITE_ANALYSIS],
     )
     async def update_finding_analysis(
-        project_uuid: Annotated[str, Field(description="Project UUID")],
         component_uuid: Annotated[str, Field(description="Component UUID")],
         vulnerability_uuid: Annotated[str, Field(description="Vulnerability UUID")],
+        project_uuid: Annotated[
+            str | None, Field(description="Deprecated in v5. Project is inferred from component.")
+        ] = None,
         state: Annotated[
             str | None,
             Field(
@@ -128,9 +138,7 @@ def register_finding_tools(mcp: FastMCP) -> None:
         along with justification and remediation response.
         """
         try:
-            client = get_client()
             payload = {
-                "project": project_uuid,
                 "component": component_uuid,
                 "vulnerability": vulnerability_uuid,
             }
@@ -173,7 +181,7 @@ def register_finding_tools(mcp: FastMCP) -> None:
             if suppressed is not None:
                 payload["isSuppressed"] = suppressed
 
-            data = await client.put("/analysis", data=payload)
+            data = await get_client().put("/analysis", data=payload)
             return {
                 "analysis": data,
                 "message": "Analysis decision recorded successfully",
@@ -182,12 +190,13 @@ def register_finding_tools(mcp: FastMCP) -> None:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="List all findings across the portfolio",
+        description="List a page of findings across the portfolio",
         tags=[Scopes.READ_VULNERABILITIES],
     )
     async def list_all_findings(
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
+        is_kev: KevFilter = None,
     ) -> dict:
         """
         List all findings across the entire portfolio.
@@ -197,6 +206,8 @@ def register_finding_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
+            if is_kev is not None:
+                params["isKev"] = str(is_kev).lower()
             data, headers = await client.get_with_headers("/finding", params=params)
             total_count = headers.get("X-Total-Count", len(data))
 
@@ -216,6 +227,7 @@ def register_finding_tools(mcp: FastMCP) -> None:
     async def list_findings_grouped(
         page: Annotated[int, Field(ge=1, description="Page number")] = 1,
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
+        is_kev: KevFilter = None,
     ) -> dict:
         """
         Get findings grouped by vulnerability across all projects.
@@ -226,6 +238,8 @@ def register_finding_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
             params = {"pageNumber": page, "pageSize": page_size}
+            if is_kev is not None:
+                params["isKev"] = str(is_kev).lower()
             data, headers = await client.get_with_headers("/finding/grouped", params=params)
             total_count = headers.get("X-Total-Count", len(data))
 

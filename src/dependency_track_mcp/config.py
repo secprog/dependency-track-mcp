@@ -379,9 +379,14 @@ class Settings(BaseSettings):
             )
 
     @property
+    def api_root_url(self) -> str:
+        """Shared REST root, including any deployment context path."""
+        return f"{self.url}/api"
+
+    @property
     def api_base_url(self) -> str:
         """Get the base URL for API requests."""
-        return f"{self.url}/api/v1"
+        return f"{self.api_root_url}/v1"
 
     @property
     def oauth_resource_metadata_url(self) -> str:

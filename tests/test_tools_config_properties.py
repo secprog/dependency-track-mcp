@@ -246,3 +246,15 @@ class TestUpdateConfigPropertiesBatchTool:
 
             assert "error" in result
             assert "Validation failed" in str(result["error"])
+
+
+async def test_batch_partial_failure(register_tools):
+    client = AsyncMock()
+    good = {"groupName": "demo", "propertyName": "test", "propertyValue": "true"}
+    client.post.return_value = [good, "Unknown property"]
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        tool = find_tool(register_tools, "update_config_properties_batch")
+        result = await tool.fn(properties=[good, {**good, "propertyName": "missing"}])
+    assert result["errors"] == ["Unknown property"]
+    assert result["properties"][0] == good
+    assert "message" not in result

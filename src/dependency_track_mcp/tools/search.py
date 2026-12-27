@@ -1,6 +1,7 @@
-"""Search tools for Dependency Track."""
+"""Bounded searches using the list filters available in Dependency-Track 5.2."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -8,264 +9,98 @@ from pydantic import Field
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
 from dependency_track_mcp.scopes import Scopes
+from dependency_track_mcp.tools.components import component_page
+
+Query = Annotated[str, Field(min_length=1, description="Text to match")]
+Page = Annotated[int, Field(ge=1, description="Page number")]
+PageSize = Annotated[int, Field(ge=1, le=100, description="Items per page")]
+
+
+async def _filtered_page(path: str, key: str, query: str, page: int, page_size: int) -> dict:
+    try:
+        data, headers = await get_client().get_with_headers(
+            path, params={"filter": query, "pageNumber": page, "pageSize": page_size}
+        )
+        return {
+            key: data,
+            "total": int(headers.get("X-Total-Count", len(data))),
+            "query": query,
+            "page": page,
+            "page_size": page_size,
+        }
+    except DependencyTrackError as e:
+        return {"error": str(e), "details": e.details}
+
+
+async def _components(query: str, page_size: int, page_token: str | None) -> dict:
+    params = {"name_contains": query, "limit": page_size}
+    if page_token:
+        params["page_token"] = page_token
+    try:
+        data = await get_client().get_v2("/components", params=params)
+        return {**component_page(data), "query": query, "page_size": page_size}
+    except DependencyTrackError as e:
+        return {"error": str(e), "details": e.details}
 
 
 def register_search_tools(mcp: FastMCP) -> None:
-    """Register search tools."""
+    """Register supported filters. There is no Lucene index in v5."""
 
     @mcp.tool(
-        description="Search across all entity types in Dependency Track",
+        description="Search the first page per type. Continue with the individual search tools.",
         tags=[Scopes.SEARCH],
     )
-    async def search(
-        query: Annotated[str, Field(description="Search query string")],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
-    ) -> dict:
-        """
-        Search across all entity types in Dependency Track.
+    async def search(query: Query, page_size: PageSize = 25) -> dict:
+        """Return one bounded page per resource, including per-resource errors and totals."""
+        results = {}
+        pagination = {}
+        errors = {}
+        for key, path in (
+            ("projects", "/project"),
+            ("vulnerabilities", "/vulnerability"),
+            ("licenses", "/license"),
+            ("components", "/components"),
+        ):
+            if key == "components":
+                result = await _components(query, page_size, None)
+            else:
+                result = await _filtered_page(path, key, query, 1, page_size)
+            if "error" in result:
+                errors[key] = result
+            else:
+                results[key] = result.pop(key)
+                pagination[key] = result
+        if not results:
+            return {"error": "All searches failed", "details": errors}
+        return {"query": query, "results": results, "pagination": pagination, "errors": errors}
 
-        Returns matching projects, components, vulnerabilities, and licenses.
-        Uses full-text search on names, descriptions, and identifiers.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data = await client.get("/search", params=params)
-            return {"results": data, "query": query}
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="Search for projects by name",
-        tags=[Scopes.SEARCH],
-    )
-    async def search_projects(
-        query: Annotated[str, Field(description="Project name search query")],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
-    ) -> dict:
-        """
-        Search for projects by name.
-
-        Finds projects whose name contains the search query.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data, headers = await client.get_with_headers("/search/project", params=params)
-            total_count = headers.get("X-Total-Count", len(data))
-
-            return {
-                "projects": data,
-                "total": int(total_count),
-                "query": query,
-                "page": page,
-                "page_size": page_size,
-            }
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
+    @mcp.tool(description="Filter projects by text", tags=[Scopes.SEARCH])
+    async def search_projects(query: Query, page: Page = 1, page_size: PageSize = 100) -> dict:
+        return await _filtered_page("/project", "projects", query, page, page_size)
 
     @mcp.tool(
-        description="Search for components by name, group, or PURL",
+        description="Search component names. Pass next_page_token as page_token to continue.",
         tags=[Scopes.SEARCH],
     )
     async def search_components(
-        query: Annotated[str, Field(description="Component name, group, or PURL search query")],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
+        query: Query, page_size: PageSize = 100, page_token: str | None = None
     ) -> dict:
-        """
-        Search for components by name, group, or Package URL.
+        return await _components(query, page_size, page_token)
 
-        Finds components matching the search query across all projects.
-        Useful for finding all instances of a specific library.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data, headers = await client.get_with_headers("/search/component", params=params)
-            total_count = headers.get("X-Total-Count", len(data))
-
-            return {
-                "components": data,
-                "total": int(total_count),
-                "query": query,
-                "page": page,
-                "page_size": page_size,
-            }
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="Search for vulnerabilities by CVE ID or description",
-        tags=[Scopes.SEARCH],
-    )
+    @mcp.tool(description="Filter vulnerabilities by vulnerability ID", tags=[Scopes.SEARCH])
     async def search_vulnerabilities(
-        query: Annotated[
-            str, Field(description="CVE ID or vulnerability description search query")
-        ],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
+        query: Query, page: Page = 1, page_size: PageSize = 100
     ) -> dict:
-        """
-        Search for vulnerabilities by CVE ID or description.
+        return await _filtered_page("/vulnerability", "vulnerabilities", query, page, page_size)
 
-        Finds vulnerabilities matching the search query.
-        Supports searching by CVE ID (e.g., CVE-2021-44228) or keywords.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data, headers = await client.get_with_headers("/search/vulnerability", params=params)
-            total_count = headers.get("X-Total-Count", len(data))
+    @mcp.tool(description="Filter licenses by name or license ID", tags=[Scopes.SEARCH])
+    async def search_licenses(query: Query, page: Page = 1, page_size: PageSize = 100) -> dict:
+        return await _filtered_page("/license", "licenses", query, page, page_size)
 
-            return {
-                "vulnerabilities": data,
-                "total": int(total_count),
-                "query": query,
-                "page": page,
-                "page_size": page_size,
-            }
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="Search for licenses by name or SPDX ID",
-        tags=[Scopes.SEARCH],
-    )
-    async def search_licenses(
-        query: Annotated[str, Field(description="License name or SPDX ID search query")],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
-    ) -> dict:
-        """
-        Search for licenses by name or SPDX identifier.
-
-        Finds licenses matching the search query.
-        Supports SPDX identifiers (e.g., MIT, Apache-2.0) and full names.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data, headers = await client.get_with_headers("/search/license", params=params)
-            total_count = headers.get("X-Total-Count", len(data))
-
-            return {
-                "licenses": data,
-                "total": int(total_count),
-                "query": query,
-                "page": page,
-                "page_size": page_size,
-            }
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="Search for services by name",
-        tags=[Scopes.SEARCH],
-    )
+    @mcp.tool(description="Filter services by name within a project", tags=[Scopes.SEARCH])
     async def search_services(
-        query: Annotated[str, Field(description="Service name search query")],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
+        query: Query, project_uuid: str, page: Page = 1, page_size: PageSize = 100
     ) -> dict:
-        """
-        Search for services by name.
-
-        Finds services matching the search query across all projects.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data, headers = await client.get_with_headers("/search/service", params=params)
-            total_count = headers.get("X-Total-Count", len(data))
-
-            return {
-                "services": data,
-                "total": int(total_count),
-                "query": query,
-                "page": page,
-                "page_size": page_size,
-            }
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="Search for vulnerable software by CPE or keyword",
-        tags=[Scopes.SEARCH],
-    )
-    async def search_vulnerable_software(
-        query: Annotated[str, Field(description="CPE or software name search query")],
-        page: Annotated[int, Field(ge=1, description="Page number")] = 1,
-        page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
-    ) -> dict:
-        """
-        Search for vulnerable software by CPE identifier or name.
-
-        Finds vulnerable software entries in the NVD database
-        that match the search query.
-        """
-        try:
-            client = get_client()
-            params = {
-                "query": query,
-                "pageNumber": page,
-                "pageSize": page_size,
-            }
-            data, headers = await client.get_with_headers(
-                "/search/vulnerablesoftware", params=params
-            )
-            total_count = headers.get("X-Total-Count", len(data))
-
-            return {
-                "vulnerableSoftware": data,
-                "total": int(total_count),
-                "query": query,
-                "page": page,
-                "page_size": page_size,
-            }
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
-
-    @mcp.tool(
-        description="Trigger reindexing of the search indexes",
-        tags=[Scopes.SEARCH],
-    )
-    async def reindex_search() -> dict:
-        """
-        Trigger a rebuild of Lucene search indexes.
-
-        This is an administrative operation that rebuilds all search
-        indexes. Use when search results appear to be stale or incomplete.
-        """
-        try:
-            client = get_client()
-            await client.post("/search/reindex")
-            return {"message": "Search reindex initiated"}
-        except DependencyTrackError as e:
-            return {"error": str(e), "details": e.details}
+        return await _filtered_page(
+            f"/service/project/{quote(project_uuid, safe='')}", "services", query, page, page_size
+        )

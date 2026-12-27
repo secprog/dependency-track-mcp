@@ -12,6 +12,13 @@ from dependency_track_mcp.tools.users import register_user_tools
 from tests.utils import find_tool
 
 
+def current_user():
+    return (
+        [{"username": "testuser", "fullname": "Example", "email": "old@example.org"}],
+        {},
+    )
+
+
 @pytest.fixture
 def register_tools(mcp):
     """Register user tools."""
@@ -32,6 +39,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -57,6 +65,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -81,6 +90,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -106,6 +116,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -130,6 +141,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -154,6 +166,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -182,6 +195,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -221,6 +235,7 @@ class TestUsersOptionalFields:
 
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value=updated_data)
             mock_get_instance.return_value = mock_client
 
@@ -239,6 +254,6 @@ class TestUsersOptionalFields:
             posted_data = call_args[1]["data"]
             assert posted_data["fullname"] == "New Full Name"
             assert posted_data["suspended"] is True
-            # Other fields should not be in the payload
-            assert "email" not in posted_data or posted_data.get("email") is None
+            # Preserve stored fields without echoing credentials.
+            assert posted_data["email"] == "old@example.org"
             assert "newPassword" not in posted_data or posted_data.get("newPassword") is None

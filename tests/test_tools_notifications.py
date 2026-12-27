@@ -99,7 +99,7 @@ class TestCreateNotificationPublisherTool:
             assert tool is not None
             result = await tool.fn(
                 name="New Publisher",
-                publisher_class="WEBHOOK",
+                extension_name="webhook",
                 template='{"url": "https://example.com/webhook"}',
             )
 
@@ -119,17 +119,17 @@ class TestCreateNotificationPublisherTool:
             assert tool is not None
             await tool.fn(
                 name="Email Publisher",
-                publisher_class="EMAIL",
+                extension_name="email",
                 template="email template",
                 template_mime_type="text/plain",
-                default_publisher=True,
+                description="Delivery",
             )
 
             call_args = mock_client.put.call_args
             payload = call_args[1]["data"]
             assert payload["name"] == "Email Publisher"
-            assert payload["publisherClass"] == "EMAIL"
-            assert payload["defaultPublisher"] is True
+            assert payload["extensionName"] == "email"
+            assert "defaultPublisher" not in payload
             assert payload["templateMimeType"] == "text/plain"
 
     @pytest.mark.asyncio
@@ -146,7 +146,7 @@ class TestCreateNotificationPublisherTool:
             assert tool is not None
             result = await tool.fn(
                 name="Bad Publisher",
-                publisher_class="WEBHOOK",
+                extension_name="webhook",
                 template="invalid",
             )
 
@@ -161,6 +161,10 @@ class TestUpdateNotificationPublisherTool:
         """Test updating a notification publisher."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "email"}],
+                {},
+            )
             mock_client.post = AsyncMock(return_value={"uuid": "pub-1"})
             mock_get_instance.return_value = mock_client
 
@@ -176,24 +180,33 @@ class TestUpdateNotificationPublisherTool:
         """Test update_notification_publisher with partial updates."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "email"}],
+                {},
+            )
             mock_client.post = AsyncMock(return_value={})
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "update_notification_publisher")
             assert tool is not None
-            await tool.fn(uuid="pub-1", default_publisher=True)
+            await tool.fn(uuid="pub-1", description="New description")
 
             call_args = mock_client.post.call_args
             payload = call_args[1]["data"]
             assert payload["uuid"] == "pub-1"
-            assert payload["defaultPublisher"] is True
-            assert "name" not in payload
+            assert "defaultPublisher" not in payload
+            assert payload["name"] == "Demo"
+            assert payload["extensionName"] == "email"
 
     @pytest.mark.asyncio
     async def test_update_notification_publisher_error(self, register_tools):
         """Test update_notification_publisher error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [{"uuid": "pub-1", "name": "Demo", "extensionName": "email"}],
+                {},
+            )
             error = DependencyTrackError("Publisher not found")
             error.details = {"status": 404}
             mock_client.post = AsyncMock(side_effect=error)
@@ -242,74 +255,36 @@ class TestDeleteNotificationPublisherTool:
             assert "error" in result
 
 
-class TestRestoreDefaultTemplatesTool:
-    """Tests for restore_default_templates tool."""
-
-    @pytest.mark.asyncio
-    async def test_restore_default_templates_success(self, register_tools):
-        """Test restoring default templates."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=None)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "restore_default_templates")
-            assert tool is not None
-            result = await tool.fn()
-
-            assert "message" in result
-            assert "restored" in result["message"].lower()
-
-    @pytest.mark.asyncio
-    async def test_restore_default_templates_error(self, register_tools):
-        """Test restore_default_templates error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            error = DependencyTrackError("Operation failed")
-            error.details = {"status": 500}
-            mock_client.post = AsyncMock(side_effect=error)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "restore_default_templates")
-            assert tool is not None
-            result = await tool.fn()
-
-            assert "error" in result
+async def test_notification_extensions(register_tools):
+    client = AsyncMock()
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        assert find_tool(register_tools, "restore_default_templates") is None
+        client.get_v2.return_value = {"items": [{"name": "email"}]}
+        tool = find_tool(register_tools, "list_notification_publisher_extensions")
+        assert await tool.fn() == client.get_v2.return_value
+        client.get_v2.assert_awaited_once_with(
+            "/extension-points/notification.publisher/extensions"
+        )
+        client.get.return_value = None
+        tool = find_tool(register_tools, "get_notification_publisher_config_schema")
+        assert await tool.fn(publisher_uuid="id") == {"schema": None}
+        client.get.assert_awaited_once_with("/notification/publisher/id/configSchema")
 
 
-class TestTestSmtpNotificationTool:
-    """Tests for test_smtp_notification tool."""
-
-    @pytest.mark.asyncio
-    async def test_test_smtp_notification_success(self, register_tools):
-        """Test sending a test SMTP notification."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=None)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "test_smtp_notification")
-            assert tool is not None
-            result = await tool.fn(destination="test@example.com")
-
-            assert "message" in result
-            assert "test@example.com" in result["message"]
-
-    @pytest.mark.asyncio
-    async def test_test_smtp_notification_error(self, register_tools):
-        """Test test_smtp_notification error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            error = DependencyTrackError("SMTP not configured")
-            error.details = {"status": 400}
-            mock_client.post = AsyncMock(side_effect=error)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "test_smtp_notification")
-            assert tool is not None
-            result = await tool.fn(destination="test@example.com")
-
-            assert "error" in result
+@pytest.mark.parametrize("status", ["PASSED", "FAILED", "SKIPPED"])
+async def test_smtp_connection(register_tools, status):
+    client = AsyncMock()
+    path = "/extension-points/notification.publisher/extensions/email"
+    client.get_v2.return_value = {"config": {"enabled": True, "password": "managed-secret"}}
+    checks = [{"name": "connection", "status": status}]
+    client.post_v2.return_value = {"checks": checks}
+    with patch.object(DependencyTrackClient, "get_instance", return_value=client):
+        result = await find_tool(register_tools, "test_smtp_notification").fn()
+        assert result["checks"] == checks
+        assert ("error" in result) == (status == "FAILED")
+        assert "managed-secret" not in str(result)
+        client.get_v2.assert_awaited_once_with(path + "/config")
+        client.post_v2.assert_awaited_once_with(path + "/test", data=client.get_v2.return_value)
 
 
 class TestTestNotificationPublisherTool:
@@ -320,15 +295,17 @@ class TestTestNotificationPublisherTool:
         """Test sending a test notification."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.post = AsyncMock(return_value=None)
+            mock_client.post_form = AsyncMock(return_value=None)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "test_notification_publisher")
             assert tool is not None
-            result = await tool.fn(publisher_uuid="pub-1")
+            result = await tool.fn(rule_uuid="rule-1")
 
             assert "message" in result
-            assert "dispatched" in result["message"].lower()
+            mock_client.post_form.assert_awaited_once_with(
+                "/notification/publisher/test/rule-1", data={}
+            )
 
     @pytest.mark.asyncio
     async def test_test_notification_publisher_error(self, register_tools):
@@ -337,12 +314,12 @@ class TestTestNotificationPublisherTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Publisher not found")
             error.details = {"status": 404}
-            mock_client.post = AsyncMock(side_effect=error)
+            mock_client.post_form = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "test_notification_publisher")
             assert tool is not None
-            result = await tool.fn(publisher_uuid="bad-uuid")
+            result = await tool.fn(rule_uuid="bad-uuid")
 
             assert "error" in result
 
@@ -445,14 +422,14 @@ class TestCreateNotificationRuleTool:
                 publisher_uuid="pub-1",
                 scope="PORTFOLIO",
                 notification_level="ERROR",
-                enabled=True,
             )
 
             call_args = mock_client.put.call_args
             payload = call_args[1]["data"]
             assert payload["name"] == "Error Alerts"
-            assert payload["notificationLevel"] == "ERROR"
-            assert payload["enabled"] is True
+            assert payload["level"] == "ERROR"
+            assert "enabled" not in payload
+            assert payload["publisher"] == {"uuid": "pub-1"}
 
     @pytest.mark.asyncio
     async def test_create_notification_rule_error(self, register_tools):
@@ -491,6 +468,7 @@ class TestCreateScheduledNotificationRuleTool:
             result = await tool.fn(
                 name="Daily Report",
                 publisher_uuid="pub-1",
+                notify_on=["NEW_VULNERABILITIES_SUMMARY"],
                 cron_config="0 9 * * MON-FRI",
             )
 
@@ -502,7 +480,7 @@ class TestCreateScheduledNotificationRuleTool:
         """Test create_scheduled_notification_rule sends correct payload."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
-            mock_client.put = AsyncMock(return_value={})
+            mock_client.put = AsyncMock(return_value={"uuid": "id", "publisherConfig": "{}"})
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "create_scheduled_notification_rule")
@@ -510,14 +488,24 @@ class TestCreateScheduledNotificationRuleTool:
             await tool.fn(
                 name="Weekly Digest",
                 publisher_uuid="pub-1",
+                notify_on=["NEW_VULNERABILITIES_SUMMARY"],
                 cron_config="0 0 * * SUN",
                 publish_only_with_updates=False,
             )
 
             call_args = mock_client.put.call_args
             payload = call_args[1]["data"]
-            assert payload["cronConfig"] == "0 0 * * SUN"
-            assert payload["publishOnlyWithUpdates"] is False
+            assert payload == {
+                "scope": "PORTFOLIO",
+                "level": "INFORMATIONAL",
+                "name": "Weekly Digest",
+                "publisher": {"uuid": "pub-1"},
+            }
+            update = mock_client.post.call_args.kwargs["data"]
+            assert update["scheduleCron"] == "0 0 * * SUN"
+            assert update["scheduleSkipUnchanged"] is False
+            assert update["publisherConfig"] == "{}"
+            assert update["uuid"] == "id"
 
     @pytest.mark.asyncio
     async def test_create_scheduled_notification_rule_error(self, register_tools):
@@ -526,7 +514,8 @@ class TestCreateScheduledNotificationRuleTool:
             mock_client = AsyncMock()
             error = DependencyTrackError("Invalid cron expression")
             error.details = {"status": 400}
-            mock_client.put = AsyncMock(side_effect=error)
+            mock_client.put.return_value = {"uuid": "rule-created"}
+            mock_client.post = AsyncMock(side_effect=error)
             mock_get_instance.return_value = mock_client
 
             tool = find_tool(register_tools, "create_scheduled_notification_rule")
@@ -534,10 +523,12 @@ class TestCreateScheduledNotificationRuleTool:
             result = await tool.fn(
                 name="Bad Rule",
                 publisher_uuid="pub-1",
+                notify_on=["NEW_VULNERABILITIES_SUMMARY"],
                 cron_config="invalid",
             )
 
             assert "error" in result
+            assert result["rule_uuid"] == "rule-created"
 
 
 class TestUpdateNotificationRuleTool:
@@ -548,6 +539,19 @@ class TestUpdateNotificationRuleTool:
         """Test updating a notification rule."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [
+                    {
+                        "uuid": "rule-1",
+                        "name": "Demo",
+                        "notificationLevel": "WARNING",
+                        "scope": "PORTFOLIO",
+                        "notifyOn": ["NEW_VULNERABILITY"],
+                        "publisher": {"uuid": "pub-1"},
+                    }
+                ],
+                {},
+            )
             mock_client.post = AsyncMock(return_value={"uuid": "rule-1"})
             mock_get_instance.return_value = mock_client
 
@@ -555,6 +559,11 @@ class TestUpdateNotificationRuleTool:
             assert tool is not None
             result = await tool.fn(uuid="rule-1", enabled=False)
 
+            payload = mock_client.post.call_args.kwargs["data"]
+            assert payload["scope"] == "PORTFOLIO"
+            assert payload["level"] == "WARNING"
+            assert payload["enabled"] is False
+            assert "publisher" not in payload
             assert "rule" in result
             assert "message" in result
 
@@ -563,6 +572,19 @@ class TestUpdateNotificationRuleTool:
         """Test update_notification_rule error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = (
+                [
+                    {
+                        "uuid": "rule-1",
+                        "name": "Demo",
+                        "notificationLevel": "WARNING",
+                        "scope": "PORTFOLIO",
+                        "notifyOn": ["NEW_VULNERABILITY"],
+                        "publisher": {"uuid": "pub-1"},
+                    }
+                ],
+                {},
+            )
             error = DependencyTrackError("Rule not found")
             error.details = {"status": 404}
             mock_client.post = AsyncMock(side_effect=error)

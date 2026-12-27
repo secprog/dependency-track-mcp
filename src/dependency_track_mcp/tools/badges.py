@@ -1,6 +1,7 @@
 """Badge generation tools for Dependency Track."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -28,7 +29,7 @@ def register_badge_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/badge/vulns/project/{project_uuid}")
+            data = await client.get_text(f"/badge/vulns/project/{project_uuid}")
             return {"badge": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -48,7 +49,9 @@ def register_badge_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/badge/vulns/project/{project_name}/{project_version}")
+            name = quote(project_name, safe="")
+            version = quote(project_version, safe="")
+            data = await client.get_text(f"/badge/vulns/project/{name}/{version}")
             return {"badge": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -67,7 +70,7 @@ def register_badge_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/badge/violations/project/{project_uuid}")
+            data = await client.get_text(f"/badge/violations/project/{project_uuid}")
             return {"badge": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -87,7 +90,9 @@ def register_badge_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            data = await client.get(f"/badge/violations/project/{project_name}/{project_version}")
+            name = quote(project_name, safe="")
+            version = quote(project_version, safe="")
+            data = await client.get_text(f"/badge/violations/project/{name}/{version}")
             return {"badge": data}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

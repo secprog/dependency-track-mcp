@@ -49,7 +49,7 @@ class TestVulnerabilitiesOptionalFields:
                 call_args[1]["data"]["cvssV3Vector"]
                 == "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
             )
-            assert len(call_args[1]["data"]["cwes"]) == 2
+            assert call_args[1]["data"]["cwes"] == [79, 89]
             assert call_args[1]["data"]["recommendation"] == "Apply patch"
 
     @pytest.mark.asyncio

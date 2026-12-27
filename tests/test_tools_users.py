@@ -9,6 +9,13 @@ from dependency_track_mcp.exceptions import DependencyTrackError
 from tests.utils import find_tool
 
 
+def current_user():
+    return (
+        [{"username": "user", "fullname": "Example", "email": "old@example.org"}],
+        {},
+    )
+
+
 @pytest.fixture
 def register_tools():
     """Fixture that registers all tools."""
@@ -157,44 +164,6 @@ class TestListOidcUsersTool:
             assert "error" in result
 
 
-class TestGetCurrentUserTool:
-    """Tests for get_current_user tool."""
-
-    @pytest.mark.asyncio
-    async def test_get_current_user_success(self, register_tools):
-        """Test getting current user information."""
-        mock_user = {"username": "current-user", "email": "user@example.com"}
-
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            mock_client.get = AsyncMock(return_value=mock_user)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "get_current_user")
-            assert tool is not None
-            result = await tool.fn()
-
-            assert "user" in result
-            assert result["user"] == mock_user
-            mock_client.get.assert_called_once_with("/user/self")
-
-    @pytest.mark.asyncio
-    async def test_get_current_user_error(self, register_tools):
-        """Test get_current_user error handling."""
-        with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
-            mock_client = AsyncMock()
-            error = DependencyTrackError("Unauthorized")
-            error.details = {"status": 401}
-            mock_client.get = AsyncMock(side_effect=error)
-            mock_get_instance.return_value = mock_client
-
-            tool = find_tool(register_tools, "get_current_user")
-            assert tool is not None
-            result = await tool.fn()
-
-            assert "error" in result
-
-
 class TestCreateManagedUserTool:
     """Tests for create_managed_user tool."""
 
@@ -210,7 +179,12 @@ class TestCreateManagedUserTool:
 
             tool = find_tool(register_tools, "create_managed_user")
             assert tool is not None
-            result = await tool.fn(username="newuser", password="secure-password")
+            result = await tool.fn(
+                username="newuser",
+                password="secure-password",
+                fullname="Example",
+                email="test@example.org",
+            )
 
             assert "user" in result
             assert "message" in result
@@ -256,7 +230,9 @@ class TestCreateManagedUserTool:
 
             tool = find_tool(register_tools, "create_managed_user")
             assert tool is not None
-            result = await tool.fn(username="existing", password="pass")
+            result = await tool.fn(
+                username="existing", password="pass", fullname="Example", email="test@example.org"
+            )
 
             assert "error" in result
 
@@ -269,6 +245,7 @@ class TestUpdateManagedUserTool:
         """Test updating a managed user."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value={"username": "user"})
             mock_get_instance.return_value = mock_client
 
@@ -284,6 +261,7 @@ class TestUpdateManagedUserTool:
         """Test update_managed_user with partial updates."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             mock_client.post = AsyncMock(return_value={})
             mock_get_instance.return_value = mock_client
 
@@ -295,13 +273,14 @@ class TestUpdateManagedUserTool:
             payload = call_args[1]["data"]
             assert payload["username"] == "user"
             assert payload["fullname"] == "New Full Name"
-            assert "email" not in payload
+            assert payload["email"] == "old@example.org"
 
     @pytest.mark.asyncio
     async def test_update_managed_user_error(self, register_tools):
         """Test update_managed_user error handling."""
         with patch.object(DependencyTrackClient, "get_instance") as mock_get_instance:
             mock_client = AsyncMock()
+            mock_client.get_with_headers.return_value = current_user()
             error = DependencyTrackError("User not found")
             error.details = {"status": 404}
             mock_client.post = AsyncMock(side_effect=error)
@@ -332,7 +311,7 @@ class TestDeleteManagedUserTool:
             assert "message" in result
             assert "deleted" in result["message"].lower()
             call_args = mock_client.delete.call_args
-            assert call_args[1]["params"]["username"] == "user-to-delete"
+            assert call_args[1]["data"]["username"] == "user-to-delete"
 
     @pytest.mark.asyncio
     async def test_delete_managed_user_error(self, register_tools):

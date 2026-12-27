@@ -7,6 +7,7 @@ from pydantic import Field
 
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
+from dependency_track_mcp.models import PropertyType
 from dependency_track_mcp.scopes import Scopes
 
 
@@ -42,13 +43,7 @@ def register_project_property_tools(mcp: FastMCP) -> None:
         group_name: Annotated[str, Field(description="Property group name")],
         property_name: Annotated[str, Field(description="Property name")],
         property_value: Annotated[str, Field(description="Property value")],
-        property_type: Annotated[
-            str,
-            Field(
-                description="Property type: STRING, INTEGER, "
-                "BOOLEAN, NUMBER, URL, UUID, ENCRYPTEDSTRING"
-            ),
-        ] = "STRING",
+        property_type: PropertyType = "STRING",
         description: Annotated[str | None, Field(description="Property description")] = None,
     ) -> dict:
         """
@@ -80,13 +75,6 @@ def register_project_property_tools(mcp: FastMCP) -> None:
         group_name: Annotated[str, Field(description="Property group name")],
         property_name: Annotated[str, Field(description="Property name")],
         property_value: Annotated[str, Field(description="New property value")],
-        property_type: Annotated[
-            str,
-            Field(
-                description="Property type: STRING, INTEGER, "
-                "BOOLEAN, NUMBER, URL, UUID, ENCRYPTEDSTRING"
-            ),
-        ] = "STRING",
     ) -> dict:
         """
         Update an existing project property.
@@ -97,7 +85,6 @@ def register_project_property_tools(mcp: FastMCP) -> None:
                 "groupName": group_name,
                 "propertyName": property_name,
                 "propertyValue": property_value,
-                "propertyType": property_type,
             }
 
             data = await client.post(f"/project/{project_uuid}/property", data=payload)
@@ -121,7 +108,7 @@ def register_project_property_tools(mcp: FastMCP) -> None:
             client = get_client()
             await client.delete(
                 f"/project/{project_uuid}/property",
-                params={"groupName": group_name, "propertyName": property_name},
+                data={"groupName": group_name, "propertyName": property_name},
             )
             return {"message": "Project property deleted successfully"}
         except DependencyTrackError as e:

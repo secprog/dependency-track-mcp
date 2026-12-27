@@ -1,13 +1,24 @@
 """Component management tools for Dependency Track."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastmcp import FastMCP
 from pydantic import Field
 
 from dependency_track_mcp.client import get_client
 from dependency_track_mcp.exceptions import DependencyTrackError
+from dependency_track_mcp.models import Classifier
 from dependency_track_mcp.scopes import Scopes
+
+
+def component_page(data: dict) -> dict:
+    """Preserve v2 pagination and distinguish exact counts from lower bounds."""
+    return {
+        "components": data["items"],
+        "next_page_token": data.get("next_page_token"),
+        "total": data["total"]["count"],
+        "total_type": data["total"]["type"],
+    }
 
 
 def register_component_tools(mcp: FastMCP) -> None:
@@ -66,42 +77,60 @@ def register_component_tools(mcp: FastMCP) -> None:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Find components by Package URL (PURL)",
+        description="Find components by Package URL prefix across projects",
         tags=[Scopes.READ_COMPONENTS],
     )
     async def find_component_by_purl(
-        purl: Annotated[str, Field(description="Package URL (e.g., pkg:npm/lodash@4.17.21)")],
+        purl: Annotated[str, Field(description="PURL prefix, e.g. pkg:npm/lodash@4.17.21")],
+        page_size: Annotated[int, Field(ge=1, le=1000)] = 100,
+        page_token: Annotated[str | None, Field(description="Previous next_page_token")] = None,
     ) -> dict:
-        """
-        Find components by their Package URL (PURL).
-
-        PURL is a standardized way to identify software components.
-        Example: pkg:npm/lodash@4.17.21
-        """
+        """Find components by PURL prefix, using the v2 cursor for subsequent pages."""
         try:
-            client = get_client()
-            data = await client.get("/component/identity", params={"purl": purl})
-            return {"components": data}
+            params = {"purl_prefix": purl, "limit": page_size}
+            if page_token:
+                params["page_token"] = page_token
+            return component_page(await get_client().get_v2("/components", params=params))
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="Find components by hash (MD5, SHA-1, SHA-256, or SHA-512)",
+        description="Find components by hash. Specify hash_type for SHA-3 or BLAKE hashes.",
         tags=[Scopes.READ_COMPONENTS],
     )
     async def find_component_by_hash(
         hash_value: Annotated[str, Field(description="Hash value to search for")],
+        hash_type: Literal[
+            "MD5",
+            "SHA1",
+            "SHA_256",
+            "SHA_384",
+            "SHA_512",
+            "SHA3_256",
+            "SHA3_384",
+            "SHA3_512",
+            "BLAKE2B_256",
+            "BLAKE2B_384",
+            "BLAKE2B_512",
+            "BLAKE3",
+            "STREEBOG_256",
+            "STREEBOG_512",
+        ]
+        | None = None,
+        page_size: Annotated[int, Field(ge=1, le=1000)] = 100,
+        page_token: Annotated[str | None, Field(description="Previous next_page_token")] = None,
     ) -> dict:
-        """
-        Find components by their file hash.
-
-        Supports MD5, SHA-1, SHA-256, and SHA-512 hashes.
-        Useful for identifying components from binary analysis.
-        """
+        """Infer MD5, SHA-1 or SHA-2 from digest length unless an algorithm is provided."""
+        if hash_type is None:
+            algorithms = {32: "MD5", 40: "SHA1", 64: "SHA_256", 96: "SHA_384", 128: "SHA_512"}
+            hash_type = algorithms.get(len(hash_value))
+            if not hash_type:
+                return {"error": "Cannot infer the hash algorithm. Specify hash_type."}
         try:
-            client = get_client()
-            data = await client.get("/component/hash/{hash_value}")
-            return {"components": data}
+            params = {"hash": hash_value, "hash_type": hash_type, "limit": page_size}
+            if page_token:
+                params["page_token"] = page_token
+            return component_page(await get_client().get_v2("/components", params=params))
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
 
@@ -126,7 +155,7 @@ def register_component_tools(mcp: FastMCP) -> None:
             return {"error": str(e), "details": e.details}
 
     @mcp.tool(
-        description="List projects that use a specific component",
+        description="Get the owning project of this component UUID",
         tags=[Scopes.READ_COMPONENTS],
     )
     async def get_component_projects(
@@ -135,22 +164,14 @@ def register_component_tools(mcp: FastMCP) -> None:
         page_size: Annotated[int, Field(ge=1, le=100, description="Items per page")] = 100,
     ) -> dict:
         """
-        Get projects where a component is used.
-
-        Returns project metadata with pagination support.
+        Component UUIDs are project-specific. Use a PURL search for cross-project matches.
         """
         try:
-            client = get_client()
-            params = {"pageNumber": page, "pageSize": page_size}
-            data, headers = await client.get_with_headers(
-                f"/component/{component_uuid}/projects",
-                params=params,
-            )
-            total_count = headers.get("X-Total-Count", len(data))
-
+            component = await get_client().get(f"/component/{component_uuid}")
+            project = component.get("project")
             return {
-                "projects": data,
-                "total": int(total_count),
+                "projects": [project] if project and page == 1 else [],
+                "total": int(bool(project)),
                 "page": page,
                 "page_size": page_size,
             }
@@ -173,14 +194,7 @@ def register_component_tools(mcp: FastMCP) -> None:
         cpe: Annotated[str | None, Field(description="CPE identifier")] = None,
         description: Annotated[str | None, Field(description="Component description")] = None,
         license_name: Annotated[str | None, Field(description="License name or SPDX ID")] = None,
-        classifier: Annotated[
-            str | None,
-            Field(
-                description="Component classifier: APPLICATION, "
-                "FRAMEWORK, LIBRARY, CONTAINER, "
-                "OPERATING_SYSTEM, DEVICE, FIRMWARE, FILE"
-            ),
-        ] = None,
+        classifier: Classifier | None = None,
     ) -> dict:
         """
         Create a new component in a project.
@@ -192,7 +206,6 @@ def register_component_tools(mcp: FastMCP) -> None:
             client = get_client()
             payload = {
                 "name": name,
-                "project": project_uuid,
             }
 
             if version:
@@ -298,7 +311,7 @@ def register_component_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            uuids_param = ",".join(component_uuids)
+            uuids_param = "|".join(component_uuids)
             data = await client.get(
                 f"/component/project/{project_uuid}/dependencyGraph/{uuids_param}"
             )

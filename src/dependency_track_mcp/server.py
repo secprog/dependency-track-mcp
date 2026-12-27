@@ -20,6 +20,7 @@ import sys
 
 from fastmcp import FastMCP
 
+from dependency_track_mcp import __version__
 from dependency_track_mcp.client import DependencyTrackClient
 from dependency_track_mcp.config import (
     ConfigurationError,
@@ -39,8 +40,9 @@ logger = logging.getLogger(__name__)
 # Create the FastMCP server with metadata
 mcp = FastMCP(
     name="dependency-track",
+    version=__version__,
     instructions="""
-    Dependency Track MCP Server - Software Composition Analysis
+    Dependency-Track v5 MCP Server - Software Composition Analysis
 
     **SECURITY NOTICE**: This server requires OAuth 2.1 bearer token authentication
     as per the MCP specification. All requests must include a valid Authorization
@@ -51,7 +53,8 @@ mcp = FastMCP(
     - Viewing and triaging security vulnerabilities
     - Uploading and exporting SBOMs (Software Bill of Materials)
     - Monitoring security metrics and policy compliance
-    - Searching across the vulnerability database
+    - Filtering projects, components, vulnerabilities and licenses using v5 APIs
+    - Following next_page_token for component search and numbered pages for v1 lists
 
     OAuth 2.1 Authorization:
     - MCP_OAUTH_ISSUER: OAuth 2.1 token issuer URL (required)

@@ -1,6 +1,7 @@
 """Policy violation tools for Dependency Track."""
 
-from typing import Annotated
+from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastmcp import FastMCP
 from pydantic import Field
@@ -287,7 +288,7 @@ def register_policy_tools(mcp: FastMCP) -> None:
                 "COORDINATES, CPE, CWE, HASH, LICENSE, "
                 "LICENSE_GROUP, PACKAGE_URL, SEVERITY, "
                 "SWID_TAGID, VERSION, COMPONENT_HASH, "
-                "VULNERABILITY_ID"
+                "VULNERABILITY_ID, IS_INTERNAL, EPSS, VERSION_DISTANCE, EXPRESSION"
             ),
         ],
         operator: Annotated[
@@ -303,6 +304,10 @@ def register_policy_tools(mcp: FastMCP) -> None:
             ),
         ],
         value: Annotated[str, Field(description="Condition value to match against")],
+        violation_type: Annotated[
+            Literal["LICENSE", "SECURITY", "OPERATIONAL"] | None,
+            Field(description="Required for EXPRESSION conditions"),
+        ] = None,
     ) -> dict:
         """
         Create a new condition for a policy.
@@ -317,6 +322,10 @@ def register_policy_tools(mcp: FastMCP) -> None:
                 "value": value,
             }
 
+            if subject == "EXPRESSION" and not violation_type:
+                return {"error": "EXPRESSION conditions require violation_type"}
+            if violation_type:
+                payload["violationType"] = violation_type
             data = await client.put(f"/policy/{policy_uuid}/condition", data=payload)
             return {"condition": data, "message": "Policy condition created successfully"}
         except DependencyTrackError as e:
@@ -328,24 +337,22 @@ def register_policy_tools(mcp: FastMCP) -> None:
     )
     async def update_policy_condition(
         uuid: Annotated[str, Field(description="Condition UUID")],
-        subject: Annotated[str | None, Field(description="New condition subject")] = None,
-        operator: Annotated[str | None, Field(description="New condition operator")] = None,
-        value: Annotated[str | None, Field(description="New condition value")] = None,
+        subject: Annotated[str, Field(description="Condition subject")],
+        operator: Annotated[str, Field(description="Condition operator")],
+        value: Annotated[str, Field(description="Condition value")],
+        violation_type: Annotated[
+            Literal["LICENSE", "SECURITY", "OPERATIONAL"] | None,
+            Field(description="Required for EXPRESSION conditions"),
+        ] = None,
     ) -> dict:
-        """
-        Update an existing policy condition.
-        """
+        """Replace an existing condition with its complete definition."""
         try:
             client = get_client()
-            payload = {"uuid": uuid}
-
-            if subject is not None:
-                payload["subject"] = subject
-            if operator is not None:
-                payload["operator"] = operator
-            if value is not None:
-                payload["value"] = value
-
+            payload = {"uuid": uuid, "subject": subject, "operator": operator, "value": value}
+            if subject == "EXPRESSION" and not violation_type:
+                return {"error": "EXPRESSION conditions require violation_type"}
+            if violation_type:
+                payload["violationType"] = violation_type
             data = await client.post("/policy/condition", data=payload)
             return {"condition": data, "message": "Policy condition updated successfully"}
         except DependencyTrackError as e:
@@ -423,7 +430,7 @@ def register_policy_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.post(f"/policy/{policy_uuid}/tag/{tag_name}")
+            await client.post(f"/tag/{quote(tag_name, safe='')}/policy", data=[policy_uuid])
             return {"message": "Tag added to policy successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -443,7 +450,7 @@ def register_policy_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            await client.delete(f"/policy/{policy_uuid}/tag/{tag_name}")
+            await client.delete(f"/tag/{quote(tag_name, safe='')}/policy", data=[policy_uuid])
             return {"message": "Tag removed from policy successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

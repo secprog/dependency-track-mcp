@@ -67,9 +67,6 @@ def register_license_group_tools(mcp: FastMCP) -> None:
     )
     async def create_license_group(
         name: Annotated[str, Field(description="License group name")],
-        risk_weight: Annotated[
-            int, Field(ge=0, le=10, description="Risk weight for scoring (0-10)")
-        ] = 5,
     ) -> dict:
         """
         Create a new license group.
@@ -78,12 +75,7 @@ def register_license_group_tools(mcp: FastMCP) -> None:
         """
         try:
             client = get_client()
-            payload = {
-                "name": name,
-                "riskWeight": risk_weight,
-            }
-
-            data = await client.put("/licenseGroup", data=payload)
+            data = await client.put("/licenseGroup", data={"name": name})
             return {"licenseGroup": data, "message": "License group created successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}
@@ -94,10 +86,7 @@ def register_license_group_tools(mcp: FastMCP) -> None:
     )
     async def update_license_group(
         uuid: Annotated[str, Field(description="License group UUID")],
-        name: Annotated[str | None, Field(description="New group name")] = None,
-        risk_weight: Annotated[
-            int | None, Field(ge=0, le=10, description="New risk weight (0-10)")
-        ] = None,
+        name: Annotated[str, Field(description="New group name")],
     ) -> dict:
         """
         Update an existing license group.
@@ -105,16 +94,7 @@ def register_license_group_tools(mcp: FastMCP) -> None:
         try:
             client = get_client()
 
-            # Get existing group
-            existing = await client.get(f"/licenseGroup/{uuid}")
-
-            # Update fields
-            if name is not None:
-                existing["name"] = name
-            if risk_weight is not None:
-                existing["riskWeight"] = risk_weight
-
-            data = await client.post("/licenseGroup", data=existing)
+            data = await client.post("/licenseGroup", data={"uuid": uuid, "name": name})
             return {"licenseGroup": data, "message": "License group updated successfully"}
         except DependencyTrackError as e:
             return {"error": str(e), "details": e.details}

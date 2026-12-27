@@ -20,6 +20,11 @@ def get_registered_tools(mcp) -> list[Any]:
 
     Handles different FastMCP internal registries across versions.
     """
+    # FastMCP 4 stores local tools alongside prompts and resources.
+    provider = getattr(mcp, "_local_provider", None)
+    if provider is not None:
+        return [tool for tool in provider._components.values() if hasattr(tool, "fn")]
+
     if hasattr(mcp, "_tool_manager"):
         manager = getattr(mcp, "_tool_manager")
         if hasattr(manager, "_tools"):
