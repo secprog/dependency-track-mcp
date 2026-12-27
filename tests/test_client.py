@@ -69,7 +69,7 @@ class TestClientHTTPMethods:
         mock_client._client.request = AsyncMock(return_value=mock_response)
         result, headers = await mock_client.get_with_headers("/project")
         assert result == {"test": "data"}
-        assert "X-Total-Count" in headers
+        assert headers["X-Total-Count"] == headers["x-total-count"] == "1"
 
     @pytest.mark.asyncio
     async def test_post_request(self, mock_client, mock_response):

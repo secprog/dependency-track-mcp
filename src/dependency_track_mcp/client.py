@@ -202,10 +202,10 @@ class DependencyTrackClient:
         self,
         endpoint: str,
         params: dict[str, Any] | None = None,
-    ) -> tuple[dict[str, Any] | list[Any], dict[str, str]]:
+    ) -> tuple[dict[str, Any] | list[Any], httpx.Headers]:
         """Make a GET request and return both body and headers."""
         response = await self._request_with_retry("GET", endpoint, params=params)
-        return response.json(), dict(response.headers)
+        return response.json(), response.headers
 
     async def post(
         self,
